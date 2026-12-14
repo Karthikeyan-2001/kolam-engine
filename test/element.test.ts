@@ -208,4 +208,10 @@ describe('<kolam-art> drawing modes', () => {
     expect(gEl(el)).toBe(g);
     expect(vi.getTimerCount()).toBe(0);
   });
+
+  it('honours the hidden attribute (host display:none beats :host{display:block})', async () => {
+    const el = await mount('<kolam-art seed="h" hidden></kolam-art>');
+    const css = [...el.shadowRoot!.querySelectorAll('style')].map((s) => s.textContent).join('');
+    expect(css).toContain(':host([hidden]){display:none}');
+  });
 });

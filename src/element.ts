@@ -20,6 +20,7 @@ const DRAWS: readonly string[] = ['none', 'enter', 'loop', 'cycle'];
 const PROPS = ['seed', 'cols', 'rows', 'symmetry', 'density', 'draw', 'noDots', 'weight', 'progress', 'delay', 'duration', 'period', 'label'] as const;
 
 const STYLE = `:host{display:block}
+:host([hidden]){display:none}
 svg{display:block;width:100%;height:auto;overflow:visible}
 .kolam-line{fill:none;stroke:var(--kolam,currentColor);stroke-linecap:round;stroke-linejoin:round}
 .kolam-dot{fill:var(--kolam-dot,currentColor)}
