@@ -1,7 +1,16 @@
 import { describe, it, expect } from 'vitest';
-import { DEFAULT_STATE, stateFromQuery, queryFromState, tagFor, type PlaygroundState } from '../playground/state';
+import { DEFAULT_STATE, clampField, stateFromQuery, queryFromState, tagFor, type PlaygroundState } from '../playground/state';
 
 describe('playground state', () => {
+  it('clampField limits typed numbers with the URL ranges', () => {
+    expect(clampField('cols', 99)).toBe(40);
+    expect(clampField('cols', 0)).toBe(1);
+    expect(clampField('cols', 6.6)).toBe(7);
+    expect(clampField('rows', 99)).toBe(40);
+    expect(clampField('density', 2)).toBe(1);
+    expect(clampField('period', 5)).toBe(1000);
+  });
+
   it('round-trips through the URL', () => {
     const s: PlaygroundState = {
       seed: 'M-014 & co', cols: 9, rows: 4, symmetry: 'd2', density: 0.2, draw: 'cycle', noDots: true,

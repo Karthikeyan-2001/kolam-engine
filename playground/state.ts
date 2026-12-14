@@ -44,13 +44,18 @@ const RANGES = {
   progress: [0, 1, false], delay: [0, 60000, false], duration: [100, 60000, false], period: [1000, 300000, false],
 } as const;
 
+/** Clamp a typed number to a field's range (integers rounded); the same limits as the URL. */
+export function clampField(key: keyof typeof RANGES, n: number): number {
+  const [min, max, int] = RANGES[key];
+  const v = Math.min(max, Math.max(min, n));
+  return int ? Math.round(v) : v;
+}
+
 function num(raw: string | null, key: keyof typeof RANGES, fallback: number): number {
   if (raw === null || raw.trim() === '') return fallback;
   const n = Number(raw);
   if (!Number.isFinite(n)) return fallback;
-  const [min, max, int] = RANGES[key];
-  const v = Math.min(max, Math.max(min, n));
-  return int ? Math.round(v) : v;
+  return clampField(key, n);
 }
 
 /** Accepts `#rrggbb` or `rrggbb` (case-insensitive); anything else falls back. */

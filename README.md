@@ -22,7 +22,7 @@ npm install kolam-engine
 <kolam-art seed="Meena & Arjun" cols="7" draw="enter" label="Kolam for Meena and Arjun"></kolam-art>
 ```
 
-Importing `kolam-engine/element` registers the tag. It has no dependencies and works in any framework. The SVG and all animation CSS live in the element's shadow root, so the page needs no stylesheet. Importing it in Node or during server rendering does nothing.
+Importing `kolam-engine/element` registers the tag. The bare specifier needs a bundler (Vite, webpack, esbuild and the like); without one, map it with an import map pointing at the installed file, e.g. `<script type="importmap">{"imports":{"kolam-engine/element":"./node_modules/kolam-engine/dist/element.js"}}</script>`, or load it from a CDN URL. It has no dependencies and works in any framework. The SVG and all animation CSS live in the element's shadow root, so the page needs no stylesheet. Importing it in Node or during server rendering does nothing.
 
 Each attribute is also a property of the same name (`noDots` for `no-dots`).
 
@@ -39,10 +39,10 @@ Each attribute is also a property of the same name (`noDots` for `no-dots`).
 | `progress` | `1` | Below 1, draws only that fraction of the main loop: an unfinished kolam |
 | `delay` | `0` | Milliseconds before `enter` starts |
 | `duration` | `2400` | Milliseconds for one trace in `enter` and `loop` |
-| `period` | `14000` | Milliseconds for one cycling design, start to finish |
-| `label` | absent | Present: the element is `role="img"` with this `aria-label`. Absent: `aria-hidden="true"` |
+| `period` | `14000` | Milliseconds for one cycling design, start to finish. Values below 100 act as 100 |
+| `label` | absent | Non-empty: the element is `role="img"` with this `aria-label`. Absent or empty: `aria-hidden="true"` |
 
-Bad values never throw. Text that is not a number and unknown `symmetry` or `draw` values fall back to the default. Out-of-range numbers are clamped like the core does.
+Bad values never throw. Text that is not a number, and unknown `symmetry` or `draw` values, fall back to the default. `cols`, `rows` and `density` are clamped by the core (`cols` and `rows` at least 1 and rounded down, `density` 0 to 1); the element clamps `progress` to 0 to 1 and `period` to at least 100. Other numbers (`weight`, `delay`, `duration`) are used as given.
 
 ### Drawing modes
 

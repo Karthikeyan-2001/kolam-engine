@@ -1,6 +1,6 @@
 import '../src/element';
 import { generateKolam, kolamSvg, kolamTile } from '../src/index';
-import { DEFAULT_STATE, PRESETS, queryFromState, stateFromQuery, tagFor, type PlaygroundState } from './state';
+import { DEFAULT_STATE, PRESETS, clampField, queryFromState, stateFromQuery, tagFor, type PlaygroundState } from './state';
 
 const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
 const art = $('art');
@@ -49,7 +49,7 @@ function render(except?: HTMLElement): void {
   attr('no-dots', s.noDots ? '' : null);
   attr('weight', String(s.weight)); attr('progress', String(s.progress));
   attr('delay', String(s.delay)); attr('duration', String(s.duration)); attr('period', String(s.period));
-  art.setAttribute('label', `Kolam for seed ${s.seed}`);
+  attr('label', `Kolam for seed ${s.seed}`);
   art.style.setProperty('--kolam', s.line);
   art.style.setProperty('--kolam-dot', s.dot);
   canvas.style.setProperty('--bg', s.bg);
@@ -90,12 +90,12 @@ for (const key of ['cols', 'delay', 'duration', 'period', 'density', 'weight', '
   const el = $<HTMLInputElement>(key);
   el.addEventListener('input', () => {
     if (!Number.isFinite(el.valueAsNumber)) return; // mid-typing; keep the last good value
-    update({ [key]: el.valueAsNumber }, el);
+    update({ [key]: clampField(key, el.valueAsNumber) }, el);
   });
 }
 $<HTMLInputElement>('rows').addEventListener('input', (e) => {
   const el = e.currentTarget as HTMLInputElement;
-  update({ rows: el.value === '' ? null : numberOr(el, 1) }, el);
+  update({ rows: el.value === '' ? null : clampField('rows', numberOr(el, 1)) }, el);
 });
 $<HTMLInputElement>('seed').addEventListener('input', (e) => {
   const el = e.currentTarget as HTMLInputElement;

@@ -166,6 +166,64 @@ describe('<kolam-art> drawing modes', () => {
     expect(d(el)).not.toEqual(d0);
   });
 
+  it('an attribute change while cycling restarts the timer with the new design', async () => {
+    vi.useFakeTimers();
+    const el = await mount('<kolam-art draw="cycle" period="1000" seed="ring" cols="7"></kolam-art>');
+    await tick(600);
+    el.setAttribute('seed', 'other');
+    await Promise.resolve();
+    const g = gEl(el);
+    await tick(400); // t = 1000: the old phase would have swapped here
+    expect(gEl(el)).toBe(g);
+    await tick(250); // t = 1250, still inside the new 1000 ms cycle
+    expect(gEl(el)).toBe(g);
+    await tick(400); // t = 1650, past 600 + 1000
+    expect(gEl(el)).not.toBe(g);
+  });
+
+  it('a period of 0 or less is clamped to 100 ms for both timer and CSS', async () => {
+    vi.useFakeTimers();
+    const el = await mount('<kolam-art draw="cycle" period="0" seed="ring"></kolam-art>');
+    expect(el.shadowRoot!.querySelector('svg')!.style.getPropertyValue('--kolam-period')).toBe('100ms');
+    const g = gEl(el);
+    await tick(100);
+    expect(gEl(el)).not.toBe(g);
+  });
+
+  it('writing the same value again does not redraw', async () => {
+    const el = await mount('<kolam-art seed="a" draw="enter"></kolam-art>');
+    let added = 0;
+    const obs = new MutationObserver((records) => {
+      for (const r of records) for (const n of r.addedNodes) if ((n as Element).tagName?.toLowerCase() === 'g') added++;
+    });
+    obs.observe(el.shadowRoot!.querySelector('svg')!, { childList: true });
+    el.setAttribute('seed', 'a');
+    el.setAttribute('draw', 'enter');
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(added).toBe(0);
+    el.setAttribute('seed', 'b');
+    await Promise.resolve();
+    await Promise.resolve();
+    obs.disconnect();
+    expect(added).toBe(1);
+  });
+
+  it('changing the label updates ARIA without redrawing', async () => {
+    const el = await mount('<kolam-art seed="a" label="one"></kolam-art>');
+    let added = 0;
+    const obs = new MutationObserver((records) => {
+      for (const r of records) for (const n of r.addedNodes) if ((n as Element).tagName?.toLowerCase() === 'g') added++;
+    });
+    obs.observe(el.shadowRoot!.querySelector('svg')!, { childList: true });
+    el.setAttribute('label', 'two');
+    await Promise.resolve();
+    await Promise.resolve();
+    obs.disconnect();
+    expect(added).toBe(0);
+    expect(el.getAttribute('aria-label')).toBe('two');
+  });
+
   it('cycle designs follow the salted seed and density swing', async () => {
     vi.useFakeTimers();
     const el = (await mount('<kolam-art draw="cycle" period="1000" seed="ring" cols="7"></kolam-art>')) as any;

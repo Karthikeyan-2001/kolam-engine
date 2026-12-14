@@ -185,10 +185,12 @@ export class KolamArt extends Base {
     this.#mq = null;
   }
 
-  attributeChangedCallback(name: string): void {
-    if (name === 'label') this.#syncAria();
+  attributeChangedCallback(name: string, oldValue: string | null, newValue: string | null): void {
+    if (oldValue === newValue) return;
+    if (name === 'label') { this.#syncAria(); return; }
     if (this.isConnected) {
-      if (name === 'draw' || name === 'period') this.#arm();
+      // Every redraw restarts the CSS cycle, so the timer restarts with it.
+      this.#arm();
       this.#schedule();
     }
   }
@@ -196,6 +198,8 @@ export class KolamArt extends Base {
   #reduced(): boolean {
     return typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
   }
+
+  #periodMs(): number { return Math.max(100, this.period); }
 
   #cycling(): boolean { return this.draw === 'cycle' && !this.#reduced(); }
 
@@ -209,7 +213,7 @@ export class KolamArt extends Base {
       this.#gen++;
       this.#arm();
       this.#schedule();
-    }, Math.max(100, this.period));
+    }, this.#periodMs());
   }
 
   // Lazy-property upgrade: a framework may have set a value on the bare element
@@ -281,7 +285,7 @@ export class KolamArt extends Base {
     svg.setAttribute('class', mode === 'enter' ? 'kolam-draw' : mode === 'loop' ? 'kolam-loop' : this.#cycling() ? 'kolam-cycle' : '');
     svg.style.setProperty('--kolam-delay', `${this.delay}ms`);
     svg.style.setProperty('--kolam-dur', `${this.duration}ms`);
-    svg.style.setProperty('--kolam-period', `${this.period}ms`);
+    svg.style.setProperty('--kolam-period', `${this.#periodMs()}ms`);
     const weight = this.weight;
     const progress = Math.min(1, Math.max(0, this.progress));
     const dotR = Math.max(1.6, +(weight * 0.95).toFixed(4));
