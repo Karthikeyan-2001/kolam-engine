@@ -10,10 +10,14 @@ It uses Gerdes' mirror-curve model. The line runs diagonally between the dots (p
 npm install kolam-engine
 ```
 
-Until the package is on npm, install it from GitHub:
+Until the package is on npm, pack it from a clone and install the tarball. (Installing straight from the GitHub URL does not work: npm blocks the build step, so no `dist/` is produced.)
 
 ```sh
-npm install github:Karthikeyan-2001/kolam-engine
+git clone https://github.com/Karthikeyan-2001/kolam-engine.git
+cd kolam-engine
+npm install
+npm pack
+npm install ./kolam-engine-0.1.0.tgz --prefix ../your-app
 ```
 
 ## Use
