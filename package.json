@@ -1,0 +1,25 @@
+{
+  "name": "kolam-engine",
+  "version": "0.1.0",
+  "description": "Seeded, deterministic pulli (sikku) kolam generator that outputs SVG paths. No dependencies, no DOM.",
+  "keywords": ["kolam", "rangoli", "sikku", "mirror-curve", "generative-art", "svg"],
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": { "types": "./dist/index.d.ts", "default": "./dist/index.js" }
+  },
+  "files": ["dist", "src"],
+  "sideEffects": false,
+  "repository": { "type": "git", "url": "git+https://github.com/Karthikeyan-2001/kolam-engine.git" },
+  "scripts": {
+    "build": "tsc",
+    "test": "vitest run",
+    "prepack": "npm run build",
+    "prepublishOnly": "npm test"
+  },
+  "devDependencies": {
+    "typescript": "~6.0.2",
+    "vitest": "^5.1.1"
+  }
+}
