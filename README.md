@@ -17,7 +17,8 @@ git clone https://github.com/Karthikeyan-2001/kolam-engine.git
 cd kolam-engine
 npm install
 npm pack
-npm install ./kolam-engine-0.1.0.tgz --prefix ../your-app
+cd ../your-app
+npm install ../kolam-engine/kolam-engine-0.1.0.tgz
 ```
 
 ## Use
