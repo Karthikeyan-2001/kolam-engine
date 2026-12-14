@@ -1,6 +1,8 @@
 # kolam-engine
 
-A generator for **pulli (sikku) kolams**, the line drawings traced around a grid of dots on doorsteps across Tamil Nadu. It returns SVG path data. It is pure TypeScript with no dependencies, no DOM and no clock: the same seed always gives the same kolam.
+[Playground](https://karthikeyan-2001.github.io/kolam-engine/): change every setting, copy the tag, download the SVG.
+
+A generator for **pulli (sikku) kolams**, the line drawings traced around a grid of dots on doorsteps across Tamil Nadu. It returns SVG path data. The core is pure TypeScript with no dependencies, no DOM and no clock: the same seed always gives the same kolam. A separate `<kolam-art>` element draws and animates it in the browser.
 
 It uses Gerdes' mirror-curve model. The line runs diagonally between the dots (pullis), mirrors between neighbouring dots bend it back, and a symmetric search merges the loops towards a single line.
 
@@ -10,18 +12,71 @@ It uses Gerdes' mirror-curve model. The line runs diagonally between the dots (p
 npm install kolam-engine
 ```
 
-Until the package is on npm, pack it from a clone and install the tarball. (Installing straight from the GitHub URL does not work: npm blocks the build step, so no `dist/` is produced.)
+## The `<kolam-art>` element
 
-```sh
-git clone https://github.com/Karthikeyan-2001/kolam-engine.git
-cd kolam-engine
-npm install
-npm pack
-cd ../your-app
-npm install ../kolam-engine/kolam-engine-0.1.0.tgz
+```html
+<script type="module">
+  import 'kolam-engine/element';
+</script>
+
+<kolam-art seed="Meena & Arjun" cols="7" draw="enter" label="Kolam for Meena and Arjun"></kolam-art>
 ```
 
-## Use
+Importing `kolam-engine/element` registers the tag. The bare specifier needs a bundler (Vite, webpack, esbuild and the like); without one, map it with an import map pointing at the installed file, e.g. `<script type="importmap">{"imports":{"kolam-engine/element":"./node_modules/kolam-engine/dist/element.js"}}</script>`, or load it from a CDN URL. It has no dependencies and works in any framework. The SVG and all animation CSS live in the element's shadow root, so the page needs no stylesheet. Importing it in Node or during server rendering does nothing.
+
+Each attribute is also a property of the same name (`noDots` for `no-dots`).
+
+| Attribute | Default | Meaning |
+|---|---|---|
+| `seed` | `""` | Any string. The same seed always draws the same kolam |
+| `cols` | `5` | Dot grid columns |
+| `rows` | same as `cols` | Dot grid rows |
+| `symmetry` | `d4` | `d4`, `d2` or `none`. `d4` falls back to `d2` on a non-square grid |
+| `density` | `0.35` | Share of mirrors, 0 to 1 |
+| `draw` | `none` | `none`, `enter`, `loop` or `cycle` (see below) |
+| `no-dots` | absent | Present: hide the pullis |
+| `weight` | `2.2` | Line width in kolam units (dots are 24 apart). Dot radius is `max(1.6, weight × 0.95)` |
+| `progress` | `1` | Below 1, draws only that fraction of the main loop: an unfinished kolam |
+| `delay` | `0` | Milliseconds before `enter` starts |
+| `duration` | `2400` | Milliseconds for one trace in `enter` and `loop` |
+| `period` | `14000` | Milliseconds for one cycling design, start to finish. Values below 100 act as 100 |
+| `label` | absent | Non-empty: the element is `role="img"` with this `aria-label`. Absent or empty: `aria-hidden="true"` |
+
+Bad values never throw. Text that is not a number, and unknown `symmetry` or `draw` values, fall back to the default. `cols`, `rows` and `density` are clamped by the core (`cols` and `rows` at least 1 and rounded down, `density` 0 to 1); the element clamps `progress` to 0 to 1 and `period` to at least 100. Other numbers (`weight`, `delay`, `duration`) are used as given.
+
+### Drawing modes
+
+- `none`: the finished kolam.
+- `enter`: the pullis appear from the centre outwards, then each loop traces itself once.
+- `loop`: the lines trace and erase forever. Made for loaders.
+- `cycle`: a design draws, holds and un-draws. Every `period` the element asks the engine for the next design, with the density varied a little. Each element plays its own series, so two with the same seed do not stay in step.
+
+### Styling
+
+| Hook | Default | What it sets |
+|---|---|---|
+| `--kolam` | `currentColor` | Line colour |
+| `--kolam-dot` | `currentColor` | Pulli colour |
+| `--kolam-stagger` | `160ms` | Delay between loops in `enter` |
+| `--ease-out` | `cubic-bezier(0.22, 1, 0.36, 1)` | Easing of the pulli animations |
+| `::part(svg)` | | The `<svg>` itself, for transforms and your own animation |
+
+```css
+kolam-art { width: 240px; --kolam: #7a1f3d; --kolam-dot: #c8963e; }
+kolam-art.spin::part(svg) { animation: turn 120s linear infinite; }
+```
+
+The host is `display: block`. The SVG fills its width and keeps the kolam's aspect ratio.
+
+### Reduced motion
+
+The element honours `prefers-reduced-motion: reduce` itself, because page CSS cannot reach into its shadow root. With reduced motion on, every animation is off, the finished kolam shows, and `cycle` stays on one design.
+
+### Accessibility
+
+A kolam is decorative by default and is hidden from assistive technology. Add `label` when it carries meaning.
+
+## Use the core directly
 
 ```ts
 import { generateKolam, kolamSvg } from 'kolam-engine';
@@ -50,6 +105,10 @@ element.innerHTML = kolamSvg(kolam, 'currentColor', 1.6, 2);
 | `spacing` | `24` | Distance between dots in output units |
 | `passes` | `4` (`0` when wrapping) | How hard to search for a single line |
 
+## Versioning
+
+This package follows semantic versioning, and what a seed draws is part of the API. Changing what a seed draws is a major version. New options that are off by default are a minor version. Snapshot tests in `test/` lock the output. The element's internal DOM is not part of this promise.
+
 ## Develop
 
 ```sh
@@ -57,3 +116,7 @@ npm install
 npm run build
 npm test
 ```
+
+## License
+
+Apache-2.0. See [LICENSE](LICENSE).

@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>kolam-engine playground</title>
+  <meta name="description" content="Change every setting of the kolam-art element and watch the kolam redraw." />
+  <link rel="stylesheet" href="./style.css" />
+</head>
+<body>
+  <header class="top">
+    <h1>kolam-engine</h1>
+    <p>A seeded pulli kolam you can drop in with one tag. Change anything and the kolam redraws.</p>
+    <nav aria-label="Project links">
+      <a href="https://github.com/Karthikeyan-2001/kolam-engine">GitHub</a>
+      <a href="https://www.npmjs.com/package/kolam-engine">npm</a>
+    </nav>
+  </header>
+
+  <main class="layout">
+    <section class="stage" aria-label="Preview">
+      <div class="canvas" id="canvas">
+        <kolam-art id="art" seed="kolam"></kolam-art>
+        <div id="tile" class="tile" role="img" aria-label="Seamless kolam tile background" hidden></div>
+      </div>
+      <div class="presets" role="group" aria-label="Presets">
+        <button type="button" data-preset="medallion">Medallion</button>
+        <button type="button" data-preset="ring">Ring</button>
+        <button type="button" data-preset="divider">Divider</button>
+        <button type="button" data-preset="loader">Loader</button>
+        <button type="button" data-preset="tile">Tile</button>
+      </div>
+      <div class="snippet">
+        <label for="tag">Copy this into your page</label>
+        <textarea id="tag" readonly rows="3"></textarea>
+        <div class="actions">
+          <button type="button" id="copy">Copy tag</button>
+          <button type="button" id="download">Download SVG</button>
+          <span id="status" role="status" aria-live="polite"></span>
+        </div>
+      </div>
+    </section>
+
+    <form class="panel" id="panel" aria-label="Kolam settings" autocomplete="off">
+      <div class="field wide">
+        <label for="seed">Seed</label>
+        <div class="row">
+          <input id="seed" type="text" spellcheck="false" />
+          <button type="button" id="shuffle" title="New random seed">Shuffle</button>
+        </div>
+      </div>
+      <div class="field"><label for="cols">Columns</label><input id="cols" type="number" min="1" max="40" step="1" /></div>
+      <div class="field"><label for="rows">Rows</label><input id="rows" type="number" min="1" max="40" step="1" placeholder="same as columns" /></div>
+      <div class="field">
+        <label for="symmetry">Symmetry</label>
+        <select id="symmetry"><option value="d4">d4 (square)</option><option value="d2">d2 (mirrored)</option><option value="none">none</option></select>
+      </div>
+      <div class="field">
+        <label for="draw">Draw</label>
+        <select id="draw"><option value="none">none</option><option value="enter">enter</option><option value="loop">loop</option><option value="cycle">cycle</option></select>
+      </div>
+      <div class="field wide"><label for="density">Density <output id="density-out"></output></label><input id="density" type="range" min="0" max="1" step="0.01" /></div>
+      <div class="field wide"><label for="weight">Line weight <output id="weight-out"></output></label><input id="weight" type="range" min="0.5" max="8" step="0.1" /></div>
+      <div class="field wide"><label for="progress">Progress <output id="progress-out"></output></label><input id="progress" type="range" min="0" max="1" step="0.01" /></div>
+      <div class="field"><label for="delay">Delay (ms)</label><input id="delay" type="number" min="0" step="50" /></div>
+      <div class="field"><label for="duration">Duration (ms)</label><input id="duration" type="number" min="100" step="100" /></div>
+      <div class="field"><label for="period">Cycle period (ms)</label><input id="period" type="number" min="1000" step="500" /></div>
+      <div class="field check"><input id="noDots" type="checkbox" /><label for="noDots">Hide the pullis (no-dots)</label></div>
+      <div class="field"><label for="line">Line colour</label><input id="line" type="color" /></div>
+      <div class="field"><label for="dot">Pulli colour</label><input id="dot" type="color" /></div>
+      <div class="field"><label for="bg">Background</label><input id="bg" type="color" /></div>
+      <div class="field"><button type="button" id="reset">Reset all</button></div>
+    </form>
+  </main>
+
+  <script type="module" src="./main.ts"></script>
+</body>
+</html>

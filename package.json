@@ -1,25 +1,54 @@
 {
   "name": "kolam-engine",
-  "version": "0.1.0",
+  "version": "1.0.0",
+  "license": "Apache-2.0",
+  "homepage": "https://karthikeyan-2001.github.io/kolam-engine/",
   "description": "Seeded, deterministic pulli (sikku) kolam generator that outputs SVG paths. No dependencies, no DOM.",
-  "keywords": ["kolam", "rangoli", "sikku", "mirror-curve", "generative-art", "svg"],
+  "keywords": [
+    "kolam",
+    "rangoli",
+    "sikku",
+    "mirror-curve",
+    "generative-art",
+    "svg"
+  ],
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "exports": {
-    ".": { "types": "./dist/index.d.ts", "default": "./dist/index.js" }
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./element": {
+      "types": "./dist/element.d.ts",
+      "default": "./dist/element.js"
+    }
   },
-  "files": ["dist", "src"],
-  "sideEffects": false,
-  "repository": { "type": "git", "url": "git+https://github.com/Karthikeyan-2001/kolam-engine.git" },
+  "files": [
+    "dist",
+    "src",
+    "LICENSE"
+  ],
+  "sideEffects": [
+    "./dist/element.js"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Karthikeyan-2001/kolam-engine.git"
+  },
   "scripts": {
     "build": "tsc",
     "test": "vitest run",
     "prepack": "npm run build",
-    "prepublishOnly": "npm test"
+    "prepublishOnly": "npm run build && npm test",
+    "playground": "vite --config playground/vite.config.ts",
+    "playground:build": "vite build --config playground/vite.config.ts"
   },
   "devDependencies": {
+    "happy-dom": "^21.0.4",
     "typescript": "~6.0.2",
+    "vite": "^8.4.3",
     "vitest": "^5.1.1"
   }
 }
