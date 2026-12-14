@@ -41,11 +41,14 @@
     "build": "tsc",
     "test": "vitest run",
     "prepack": "npm run build",
-    "prepublishOnly": "npm run build && npm test"
+    "prepublishOnly": "npm run build && npm test",
+    "playground": "vite --config playground/vite.config.ts",
+    "playground:build": "vite build --config playground/vite.config.ts"
   },
   "devDependencies": {
     "happy-dom": "^21.0.4",
     "typescript": "~6.0.2",
+    "vite": "^8.4.3",
     "vitest": "^5.1.1"
   }
 }
