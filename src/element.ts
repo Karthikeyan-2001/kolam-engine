@@ -6,7 +6,7 @@
  * nothing: the class below extends an empty stand-in and nothing is registered.
  * In such an environment `KolamArt` must not be instantiated.
  */
-import { generateKolam, type Kolam, type KolamSymmetry } from './index.js';
+import { generateKolam, hashSeed, type Kolam, type KolamSymmetry } from './index.js';
 
 export type KolamDraw = 'none' | 'enter' | 'loop' | 'cycle';
 
@@ -22,7 +22,46 @@ const PROPS = ['seed', 'cols', 'rows', 'symmetry', 'density', 'draw', 'noDots', 
 const STYLE = `:host{display:block}
 svg{display:block;width:100%;height:auto;overflow:visible}
 .kolam-line{fill:none;stroke:var(--kolam,currentColor);stroke-linecap:round;stroke-linejoin:round}
-.kolam-dot{fill:var(--kolam-dot,currentColor)}`;
+.kolam-dot{fill:var(--kolam-dot,currentColor)}
+@keyframes kolam-trace { from { stroke-dashoffset: 1; opacity: 0; } 3% { opacity: 1; } to { stroke-dashoffset: 0; } }
+@keyframes kolam-dot-in { from { transform: scale(0); opacity: 0; } 60% { transform: scale(1.35); opacity: 1; } to { transform: none; } }
+@keyframes kolam-loop { 0% { stroke-dashoffset: 1; } 46%, 58% { stroke-dashoffset: 0; } 100% { stroke-dashoffset: -1; } }
+.kolam-draw .kolam-line, .kolam-loop .kolam-line { stroke-dasharray: 1 1; }
+.kolam-draw .kolam-line {
+  animation: kolam-trace var(--kolam-dur, 2.4s) cubic-bezier(0.55, 0.1, 0.3, 1) calc(var(--kolam-delay, 0ms) + 420ms + var(--j, 0) * var(--kolam-stagger, 160ms)) both;
+}
+.kolam-draw .kolam-dot {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: kolam-dot-in 0.5s var(--ease-out, cubic-bezier(0.22, 1, 0.36, 1)) calc(var(--kolam-delay, 0ms) + var(--o, 0) * 420ms) both;
+}
+.kolam-loop .kolam-line { animation: kolam-loop var(--kolam-dur, 2.6s) cubic-bezier(0.6, 0, 0.3, 1) infinite; }
+@keyframes kolam-cycle-line {
+  0%, 6% { stroke-dashoffset: 1; opacity: 0; }
+  7% { opacity: 1; }
+  40% { stroke-dashoffset: 0; }
+  74% { stroke-dashoffset: 0; }
+  95% { stroke-dashoffset: -1; opacity: 1; }
+  100% { stroke-dashoffset: -1; opacity: 0; }
+}
+@keyframes kolam-cycle-dot {
+  0% { transform: scale(0); opacity: 0; }
+  5% { transform: scale(1.3); opacity: 1; }
+  8%, 84% { transform: none; opacity: 1; }
+  100% { transform: scale(0.3); opacity: 0; }
+}
+.kolam-cycle .kolam-line {
+  stroke-dasharray: 1 1;
+  animation: kolam-cycle-line var(--kolam-period, 14s) cubic-bezier(0.45, 0.05, 0.35, 1) both;
+}
+.kolam-cycle .kolam-dot {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: kolam-cycle-dot var(--kolam-period, 14s) var(--ease-out, cubic-bezier(0.22, 1, 0.36, 1)) calc(var(--o, 0) * 0.04 * var(--kolam-period, 14s)) both;
+}
+@media (prefers-reduced-motion: reduce) { * { animation: none !important } }`;
+
+const DENSITY_SWING = [-0.15, -0.1, -0.04, 0, 0.06, 0.14, 0.2];
 
 const CACHE_MAX = 96;
 const cache = new Map<string, Kolam>();
@@ -30,12 +69,10 @@ function design(cols: number, rows: number, symmetry: KolamSymmetry, density: nu
   const key = `${cols}x${rows}|${symmetry}|${density}|${seed}`;
   let k = cache.get(key);
   if (!k) {
-    try {
-      k = generateKolam({ cols, rows, seed, symmetry, density });
-    } catch {
-      // The core throws on a grid with no interior mirror nodes (1x1); draw the dot alone.
-      k = pulliOnly(cols, rows);
-    }
+    // The core throws on a grid with no interior mirror nodes (a 1x1 grid after its own
+    // clamping); draw the dot alone. Any other error is a real bug and propagates.
+    const oneByOne = Math.max(1, Math.floor(cols)) === 1 && Math.max(1, Math.floor(rows)) === 1;
+    k = oneByOne ? pulliOnly(cols, rows) : generateKolam({ cols, rows, seed, symmetry, density });
     cache.set(key, k);
     if (cache.size > CACHE_MAX) cache.delete(cache.keys().next().value as string);
   }
@@ -68,6 +105,16 @@ export class KolamArt extends Base {
   #root: ShadowRoot | null = null;
   #svg: SVGSVGElement | null = null;
   #pending = false;
+  #gen = 0;
+  #timer: ReturnType<typeof setTimeout> | undefined;
+  #salt = Math.random().toString(36).slice(2, 10);
+  #ownRole = false;
+  #ownLabel = false;
+  #mq: MediaQueryList | null = null;
+  readonly #onMotion = (): void => { this.#arm(); this.#schedule(); };
+
+  /** Per-instance random salt behind this element's cycle series (read-only; for tests). */
+  get cycleSalt(): string { return this.#salt; }
 
   get seed(): string { return this.getAttribute('seed') ?? ''; }
   set seed(v: string) { this.setAttribute('seed', String(v)); }
@@ -122,12 +169,46 @@ export class KolamArt extends Base {
     this.#upgradeProperties();
     this.#ensureShadow();
     this.#syncAria();
+    if (typeof matchMedia === 'function') {
+      this.#mq = matchMedia('(prefers-reduced-motion: reduce)');
+      this.#mq.addEventListener?.('change', this.#onMotion);
+    }
+    this.#arm();
     this.#schedule();
+  }
+
+  disconnectedCallback(): void {
+    clearTimeout(this.#timer);
+    this.#timer = undefined;
+    this.#mq?.removeEventListener?.('change', this.#onMotion);
+    this.#mq = null;
   }
 
   attributeChangedCallback(name: string): void {
     if (name === 'label') this.#syncAria();
-    if (this.isConnected) this.#schedule();
+    if (this.isConnected) {
+      if (name === 'draw' || name === 'period') this.#arm();
+      this.#schedule();
+    }
+  }
+
+  #reduced(): boolean {
+    return typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  }
+
+  #cycling(): boolean { return this.draw === 'cycle' && !this.#reduced(); }
+
+  // (Re)arm the cycle timer: one pending timeout at most, only while cycling.
+  #arm(): void {
+    clearTimeout(this.#timer);
+    this.#timer = undefined;
+    if (!this.#cycling()) { this.#gen = 0; return; }
+    this.#timer = setTimeout(() => {
+      this.#timer = undefined;
+      this.#gen++;
+      this.#arm();
+      this.#schedule();
+    }, Math.max(100, this.period));
   }
 
   // Lazy-property upgrade: a framework may have set a value on the bare element
@@ -159,11 +240,15 @@ export class KolamArt extends Base {
     const label = this.getAttribute('label');
     if (label) {
       this.removeAttribute('aria-hidden');
+      if (!this.hasAttribute('role')) this.#ownRole = true;
       this.setAttribute('role', 'img');
+      if (!this.hasAttribute('aria-label')) this.#ownLabel = true;
       this.setAttribute('aria-label', label);
     } else {
-      this.removeAttribute('role');
-      this.removeAttribute('aria-label');
+      // Only remove what this element set; author-set role/aria-label survive.
+      if (this.#ownRole) this.removeAttribute('role');
+      if (this.#ownLabel) this.removeAttribute('aria-label');
+      this.#ownRole = this.#ownLabel = false;
       this.setAttribute('aria-hidden', 'true');
     }
   }
@@ -182,7 +267,20 @@ export class KolamArt extends Base {
     if (!svg) return;
     const cols = this.cols;
     const rows = this.rows ?? cols;
-    const k = design(cols, rows, this.symmetry, this.density, this.seed);
+    const mode = this.draw;
+    let seed = this.seed;
+    let density = this.density;
+    if (this.#cycling()) {
+      // Each generation is the seed's next design, with the mirror density swung so the
+      // series moves between rings, lattices and long weaves.
+      seed = `${seed}~${this.#salt}~${this.#gen}`;
+      density = Math.min(0.6, Math.max(0.15, density + DENSITY_SWING[hashSeed(seed) % DENSITY_SWING.length]));
+    }
+    const k = design(cols, rows, this.symmetry, density, seed);
+    svg.setAttribute('class', mode === 'enter' ? 'kolam-draw' : mode === 'loop' ? 'kolam-loop' : this.#cycling() ? 'kolam-cycle' : '');
+    svg.style.setProperty('--kolam-delay', `${this.delay}ms`);
+    svg.style.setProperty('--kolam-dur', `${this.duration}ms`);
+    svg.style.setProperty('--kolam-period', `${this.period}ms`);
     const weight = this.weight;
     const progress = Math.min(1, Math.max(0, this.progress));
     const dotR = Math.max(1.6, +(weight * 0.95).toFixed(4));

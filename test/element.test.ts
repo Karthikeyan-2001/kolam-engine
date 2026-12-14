@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
-import { describe, it, expect } from 'vitest';
-import { generateKolam } from '../src/index';
+import { describe, it, expect, vi, afterEach } from 'vitest';
+import { generateKolam, hashSeed } from '../src/index';
 import '../src/element';
 
 async function mount(html: string): Promise<HTMLElement> {
@@ -104,5 +104,108 @@ describe('<kolam-art> still render', () => {
     expect(d(spin)).toEqual(d(await mount('<kolam-art seed="b"></kolam-art>')));
     const sym = await mount('<kolam-art seed="b" symmetry="weird"></kolam-art>');
     expect((sym as any).symmetry).toBe('d4');
+  });
+});
+
+describe('<kolam-art> robustness', () => {
+  it('cols="0" draws one dot, no paths, and does not throw', async () => {
+    const el = await mount('<kolam-art seed="z" cols="0"></kolam-art>');
+    expect(dots(el)).toHaveLength(1);
+    expect(paths(el)).toHaveLength(0);
+  });
+
+  it('author-set role and aria-label survive when there is no label', async () => {
+    const el = await mount('<kolam-art seed="x" role="presentation" aria-label="mine"></kolam-art>');
+    expect(el.getAttribute('role')).toBe('presentation');
+    expect(el.getAttribute('aria-label')).toBe('mine');
+    const own = await mount('<kolam-art seed="x" label="L"></kolam-art>');
+    own.removeAttribute('label');
+    expect(own.hasAttribute('role')).toBe(false);
+    expect(own.hasAttribute('aria-label')).toBe(false);
+  });
+});
+
+const swing = [-0.15, -0.1, -0.04, 0, 0.06, 0.14, 0.2];
+const stubReduce = () =>
+  vi.stubGlobal('matchMedia', (q: string) => ({ matches: q.includes('reduce'), media: q, addEventListener() {}, removeEventListener() {} }));
+const tick = async (ms: number) => { vi.advanceTimersByTime(ms); await Promise.resolve(); };
+const gEl = (el: Element) => el.shadowRoot!.querySelector('g');
+
+describe('<kolam-art> drawing modes', () => {
+  afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
+
+  it('shadow styles carry the animations', async () => {
+    const el = await mount('<kolam-art seed="a"></kolam-art>');
+    const css = el.shadowRoot!.querySelector('style')!.textContent!;
+    for (const k of ['@keyframes kolam-trace', 'kolam-dot-in', 'kolam-loop', 'kolam-cycle-line', 'kolam-cycle-dot', 'prefers-reduced-motion']) {
+      expect(css).toContain(k);
+    }
+  });
+
+  it('enter and loop set the mode and timings', async () => {
+    const el = await mount('<kolam-art seed="a" draw="enter" delay="200" duration="1500"></kolam-art>');
+    const svg = el.shadowRoot!.querySelector('svg')!;
+    expect(svg.classList.contains('kolam-draw')).toBe(true);
+    expect(svg.style.getPropertyValue('--kolam-delay')).toBe('200ms');
+    expect(svg.style.getPropertyValue('--kolam-dur')).toBe('1500ms');
+    const loop = await mount('<kolam-art seed="a" draw="loop"></kolam-art>');
+    expect(loop.shadowRoot!.querySelector('svg')!.classList.contains('kolam-loop')).toBe(true);
+  });
+
+  it('cycle swaps in the next design each period', async () => {
+    vi.useFakeTimers();
+    const el = await mount('<kolam-art draw="cycle" period="1000" seed="ring" cols="7"></kolam-art>');
+    const g0 = gEl(el), d0 = d(el);
+    expect(el.shadowRoot!.querySelector('svg')!.classList.contains('kolam-cycle')).toBe(true);
+    await tick(1000);
+    const g1 = gEl(el), d1 = d(el);
+    expect(g1).not.toBe(g0);
+    expect(d1).not.toEqual(d0);
+    await tick(1000);
+    expect(d(el)).not.toEqual(d1);
+    expect(d(el)).not.toEqual(d0);
+  });
+
+  it('cycle designs follow the salted seed and density swing', async () => {
+    vi.useFakeTimers();
+    const el = (await mount('<kolam-art draw="cycle" period="1000" seed="ring" cols="7"></kolam-art>')) as any;
+    await tick(1000);
+    const seed = `ring~${el.cycleSalt}~1`;
+    const density = Math.min(0.6, Math.max(0.15, 0.35 + swing[hashSeed(seed) % 7]));
+    expect(d(el)).toEqual(generateKolam({ cols: 7, rows: 7, seed, symmetry: 'd4', density }).loops);
+  });
+
+  it('leaving cycle stops the timer', async () => {
+    vi.useFakeTimers();
+    const el = await mount('<kolam-art draw="cycle" period="1000" seed="ring"></kolam-art>');
+    el.setAttribute('draw', 'none');
+    await Promise.resolve();
+    const g = gEl(el);
+    await tick(5000);
+    expect(gEl(el)).toBe(g);
+    expect(vi.getTimerCount()).toBe(0);
+    const el2 = await mount('<kolam-art draw="cycle" period="1000" seed="ring"></kolam-art>');
+    el2.remove();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('two cycling elements play different series', async () => {
+    const a = (await mount('<kolam-art draw="cycle" seed="same"></kolam-art>')) as any;
+    const b = (await mount('<kolam-art draw="cycle" seed="same"></kolam-art>')) as any;
+    expect(a.cycleSalt).not.toBe(b.cycleSalt);
+    expect(paths(a).length).toBeGreaterThan(0);
+    expect(paths(b).length).toBeGreaterThan(0);
+    a.remove(); b.remove();
+  });
+
+  it('reduced motion shows one finished design', async () => {
+    vi.useFakeTimers();
+    stubReduce();
+    const el = await mount('<kolam-art draw="cycle" period="1000" seed="ring"></kolam-art>');
+    expect(d(el)).toEqual(generateKolam({ cols: 5, rows: 5, seed: 'ring', symmetry: 'd4', density: 0.35 }).loops);
+    const g = gEl(el);
+    await tick(5000);
+    expect(gEl(el)).toBe(g);
+    expect(vi.getTimerCount()).toBe(0);
   });
 });
