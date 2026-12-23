@@ -20,11 +20,23 @@
   <main class="layout">
     <section class="stage" aria-label="Preview">
       <div class="canvas" id="canvas">
-        <kolam-art id="art" seed="kolam"></kolam-art>
+        <div class="board" id="board">
+          <kolam-art id="art" seed="kolam"></kolam-art>
+          <svg id="overlay" class="overlay" role="group" aria-label="Mirrors. Arrow keys move, Space or Enter flips." hidden></svg>
+        </div>
         <div id="tile" class="tile" role="img" aria-label="Seamless kolam tile background" hidden></div>
       </div>
+      <p class="facts" id="facts"></p>
+      <div class="editor" role="group" aria-label="Mirror editor">
+        <button type="button" id="edit" aria-pressed="false">Edit mirrors</button>
+        <button type="button" id="join" hidden>Join into one line</button>
+        <button type="button" id="clear" hidden>Clear mirrors</button>
+        <button type="button" id="undo" disabled>Undo</button>
+      </div>
+      <p class="hint" id="hint" hidden>Click between two pullis to turn the line back there, or let it cross. Edits repeat across the kolam to match the Symmetry setting; choose none to flip one at a time.</p>
       <div class="presets" role="group" aria-label="Presets">
         <button type="button" data-preset="medallion">Medallion</button>
+        <button type="button" data-preset="diamond">Diamond</button>
         <button type="button" data-preset="ring">Ring</button>
         <button type="button" data-preset="divider">Divider</button>
         <button type="button" data-preset="loader">Loader</button>
@@ -52,6 +64,10 @@
       <div class="field"><label for="cols">Columns</label><input id="cols" type="number" min="1" max="40" step="1" /></div>
       <div class="field"><label for="rows">Rows</label><input id="rows" type="number" min="1" max="40" step="1" placeholder="same as columns" /></div>
       <div class="field">
+        <label for="grid">Dot grid</label>
+        <select id="grid"><option value="square">square</option><option value="diamond">diamond</option></select>
+      </div>
+      <div class="field">
         <label for="symmetry">Symmetry</label>
         <select id="symmetry"><option value="d4">d4 (square)</option><option value="d2">d2 (mirrored)</option><option value="none">none</option></select>
       </div>
@@ -60,6 +76,7 @@
         <select id="draw"><option value="none">none</option><option value="enter">enter</option><option value="loop">loop</option><option value="cycle">cycle</option></select>
       </div>
       <div class="field wide"><label for="density">Density <output id="density-out"></output></label><input id="density" type="range" min="0" max="1" step="0.01" /></div>
+      <div class="field check"><input id="singleLine" type="checkbox" /><label for="singleLine">One unbroken line (single-line)</label></div>
       <div class="field wide"><label for="weight">Line weight <output id="weight-out"></output></label><input id="weight" type="range" min="0.5" max="8" step="0.1" /></div>
       <div class="field wide"><label for="progress">Progress <output id="progress-out"></output></label><input id="progress" type="range" min="0" max="1" step="0.01" /></div>
       <div class="field"><label for="delay">Delay (ms)</label><input id="delay" type="number" min="0" step="50" /></div>
@@ -69,6 +86,11 @@
       <div class="field"><label for="line">Line colour</label><input id="line" type="color" /></div>
       <div class="field"><label for="dot">Pulli colour</label><input id="dot" type="color" /></div>
       <div class="field"><label for="bg">Background</label><input id="bg" type="color" /></div>
+      <div class="field wide">
+        <label for="code">Design code</label>
+        <input id="code" type="text" spellcheck="false" aria-describedby="code-help" />
+        <small id="code-help">This exact design as text. Paste another code to load it.</small>
+      </div>
       <div class="field"><button type="button" id="reset">Reset all</button></div>
     </form>
   </main>

@@ -1,4 +1,4 @@
-import type { KolamSymmetry } from '../src/index';
+import { kolamFromCode, type KolamGrid, type KolamSymmetry } from '../src/index';
 import type { KolamDraw } from '../src/element';
 
 export interface PlaygroundState {
@@ -6,8 +6,12 @@ export interface PlaygroundState {
   cols: number;
   /** null = same as cols (the element default). */
   rows: number | null;
+  grid: KolamGrid;
   symmetry: KolamSymmetry;
   density: number;
+  singleLine: boolean;
+  /** A hand-edited design (a `kolamCode`), which replaces the generated one. cols, rows and grid always match it. */
+  mirrors: string | null;
   draw: KolamDraw;
   noDots: boolean;
   weight: number;
@@ -21,13 +25,14 @@ export interface PlaygroundState {
 }
 
 export const DEFAULT_STATE: PlaygroundState = {
-  seed: 'kolam', cols: 5, rows: null, symmetry: 'd4', density: 0.35, draw: 'none', noDots: false,
+  seed: 'kolam', cols: 5, rows: null, grid: 'square', symmetry: 'd4', density: 0.35, singleLine: false, mirrors: null, draw: 'none', noDots: false,
   weight: 2.2, progress: 1, delay: 0, duration: 2400, period: 14000,
   line: '#7a2e1f', dot: '#c8901a', bg: '#fbf6ec',
 };
 
-export const PRESETS: Record<'medallion' | 'ring' | 'divider' | 'loader' | 'tile', Partial<PlaygroundState>> = {
+export const PRESETS: Record<'medallion' | 'diamond' | 'ring' | 'divider' | 'loader' | 'tile', Partial<PlaygroundState>> = {
   medallion: { cols: 7, draw: 'enter' },
+  diamond: { cols: 9, grid: 'diamond', singleLine: true, draw: 'enter' },
   ring: { cols: 13, draw: 'cycle' },
   divider: { cols: 7, rows: 1, symmetry: 'd2', density: 0.12, weight: 2.6 },
   loader: { cols: 3, draw: 'loop', weight: 3, duration: 2600 },
@@ -43,6 +48,14 @@ const RANGES = {
   cols: [1, 40, true], rows: [1, 40, true], density: [0, 1, false], weight: [0.5, 12, false],
   progress: [0, 1, false], delay: [0, 60000, false], duration: [100, 60000, false], period: [1000, 300000, false],
 } as const;
+
+/** The state changes that load a pasted or edited code, or null when it is not a valid design of at most 40x40. */
+export function patchFromCode(code: string): Pick<PlaygroundState, 'mirrors' | 'cols' | 'rows' | 'grid' | 'singleLine'> | null {
+  const k = kolamFromCode(code);
+  if (!k || k.cols > RANGES.cols[1] || k.rows > RANGES.rows[1]) return null;
+  // The code is the exact design, so nothing is left for singleLine to do.
+  return { mirrors: code.trim(), cols: k.cols, rows: k.rows === k.cols ? null : k.rows, grid: k.grid, singleLine: false };
+}
 
 /** Clamp a typed number to a field's range (integers rounded); the same limits as the URL. */
 export function clampField(key: keyof typeof RANGES, n: number): number {
@@ -78,6 +91,9 @@ export function stateFromQuery(query: string): PlaygroundState {
     rows: rowsRaw === null ? d.rows : num(rowsRaw, 'rows', d.cols),
     symmetry: sym !== null && SYMMETRIES.includes(sym) ? (sym as KolamSymmetry) : d.symmetry,
     density: num(q.get('density'), 'density', d.density),
+    grid: q.get('grid') === 'diamond' ? 'diamond' : d.grid,
+    singleLine: q.get('single') === '1',
+    mirrors: null,
     draw: draw !== null && DRAWS.includes(draw) ? (draw as KolamDraw) : d.draw,
     noDots: q.get('nodots') === '1',
     weight: num(q.get('weight'), 'weight', d.weight),
@@ -88,6 +104,7 @@ export function stateFromQuery(query: string): PlaygroundState {
     line: hex(q.get('line'), d.line),
     dot: hex(q.get('dot'), d.dot),
     bg: hex(q.get('bg'), d.bg),
+    ...patchFromCode(q.get('mirrors') ?? ''),
   };
 }
 
@@ -96,8 +113,14 @@ export function queryFromState(s: PlaygroundState): string {
   const d = DEFAULT_STATE;
   const q = new URLSearchParams();
   if (s.seed !== d.seed) q.set('seed', s.seed);
-  if (s.cols !== d.cols) q.set('cols', String(s.cols));
-  if (s.rows !== null) q.set('rows', String(s.rows));
+  if (s.mirrors !== null) {
+    q.set('mirrors', s.mirrors); // holds cols, rows and grid
+  } else {
+    if (s.cols !== d.cols) q.set('cols', String(s.cols));
+    if (s.rows !== null) q.set('rows', String(s.rows));
+    if (s.grid !== d.grid) q.set('grid', s.grid);
+    if (s.singleLine) q.set('single', '1');
+  }
   if (s.symmetry !== d.symmetry) q.set('symmetry', s.symmetry);
   if (s.density !== d.density) q.set('density', String(s.density));
   if (s.draw !== d.draw) q.set('draw', s.draw);
@@ -119,11 +142,18 @@ const escapeAttr = (v: string): string =>
 /** The `<kolam-art>` tag for the current settings: attributes only where they differ from the element's defaults. */
 export function tagFor(s: PlaygroundState): string {
   const d = DEFAULT_STATE; // numeric defaults here equal the element's own
-  const attrs: string[] = [`seed="${escapeAttr(s.seed)}"`];
-  if (s.cols !== d.cols) attrs.push(`cols="${s.cols}"`);
-  if (s.rows !== null && s.rows !== s.cols) attrs.push(`rows="${s.rows}"`);
-  if (s.symmetry !== d.symmetry) attrs.push(`symmetry="${s.symmetry}"`);
-  if (s.density !== d.density) attrs.push(`density="${s.density}"`);
+  const attrs: string[] = [];
+  if (s.mirrors !== null) {
+    attrs.push(`mirrors="${escapeAttr(s.mirrors)}"`); // the whole design; the element needs no seed or shape
+  } else {
+    attrs.push(`seed="${escapeAttr(s.seed)}"`);
+    if (s.cols !== d.cols) attrs.push(`cols="${s.cols}"`);
+    if (s.rows !== null && s.rows !== s.cols) attrs.push(`rows="${s.rows}"`);
+    if (s.grid !== d.grid) attrs.push(`grid="${s.grid}"`);
+    if (s.symmetry !== d.symmetry) attrs.push(`symmetry="${s.symmetry}"`);
+    if (s.density !== d.density) attrs.push(`density="${s.density}"`);
+    if (s.singleLine) attrs.push('single-line');
+  }
   if (s.draw !== d.draw) attrs.push(`draw="${s.draw}"`);
   if (s.noDots) attrs.push('no-dots');
   if (s.weight !== d.weight) attrs.push(`weight="${s.weight}"`);

@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { generateKolam, hashSeed } from '../src/index';
+import { generateKolam, hashSeed, kolamCode } from '../src/index';
 import '../src/element';
 
 async function mount(html: string): Promise<HTMLElement> {
@@ -104,6 +104,50 @@ describe('<kolam-art> still render', () => {
     expect(d(spin)).toEqual(d(await mount('<kolam-art seed="b"></kolam-art>')));
     const sym = await mount('<kolam-art seed="b" symmetry="weird"></kolam-art>');
     expect((sym as any).symmetry).toBe('d4');
+  });
+});
+
+describe('<kolam-art> grid, single-line and mirrors', () => {
+  it('grid="diamond" and single-line map to the options', async () => {
+    const el = await mount('<kolam-art seed="s" cols="7" grid="diamond" single-line></kolam-art>');
+    const k = generateKolam({ cols: 7, rows: 7, seed: 's', symmetry: 'd4', density: 0.35, grid: 'diamond', singleLine: true });
+    expect(d(el)).toEqual(k.loops);
+    expect(paths(el)).toHaveLength(1);
+    expect(dots(el)).toHaveLength(25);
+  });
+
+  it('mirrors decides the whole design, and a bad code falls back to the seed', async () => {
+    const k = generateKolam({ cols: 6, rows: 4, seed: 'other', symmetry: 'none' });
+    const el = (await mount(`<kolam-art seed="s" cols="3" mirrors="${kolamCode(k)}"></kolam-art>`)) as any;
+    expect(d(el)).toEqual(k.loops);
+    expect(dots(el)).toHaveLength(24);
+    const three = generateKolam({ cols: 3, rows: 3, seed: 's', symmetry: 'd4', density: 0.35 }).loops;
+    el.mirrors = 'not a code';
+    await Promise.resolve();
+    expect(d(el)).toEqual(three);
+    el.mirrors = null;
+    await Promise.resolve();
+    expect(el.hasAttribute('mirrors')).toBe(false);
+    expect(d(el)).toEqual(three);
+  });
+
+  it('single-line joins the loops of a mirrors code', async () => {
+    const k = generateKolam({ cols: 6, rows: 6, seed: 's', symmetry: 'd4' });
+    expect(k.loops.length).toBeGreaterThan(1);
+    const el = (await mount(`<kolam-art mirrors="${kolamCode(k)}"></kolam-art>`)) as any;
+    expect(paths(el)).toHaveLength(k.loops.length);
+    el.singleLine = true;
+    await Promise.resolve();
+    expect(paths(el)).toHaveLength(1);
+  });
+
+  it('new properties reflect attributes and fall back', async () => {
+    const el = (await mount('<kolam-art grid="hexagon"></kolam-art>')) as any;
+    expect([el.grid, el.singleLine, el.mirrors]).toEqual(['square', false, null]);
+    el.grid = 'diamond';
+    expect(el.getAttribute('grid')).toBe('diamond');
+    const one = await mount('<kolam-art mirrors="1x1-"></kolam-art>');
+    expect([paths(one).length, dots(one).length]).toEqual([0, 1]);
   });
 });
 

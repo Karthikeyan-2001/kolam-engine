@@ -6,18 +6,19 @@
  * nothing: the class below extends an empty stand-in and nothing is registered.
  * In such an environment `KolamArt` must not be instantiated.
  */
-import { generateKolam, hashSeed, type Kolam, type KolamSymmetry } from './index.js';
+import { generateKolam, hashSeed, kolamFromCode, type Kolam, type KolamGrid, type KolamOptions, type KolamSymmetry } from './index.js';
 
 export type KolamDraw = 'none' | 'enter' | 'loop' | 'cycle';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const DEFAULTS = {
-  cols: 5, symmetry: 'd4' as KolamSymmetry, density: 0.35, draw: 'none' as KolamDraw,
+  cols: 5, grid: 'square' as KolamGrid, symmetry: 'd4' as KolamSymmetry, density: 0.35, draw: 'none' as KolamDraw,
   weight: 2.2, progress: 1, delay: 0, duration: 2400, period: 14000,
 };
 const SYMMETRIES: readonly string[] = ['d4', 'd2', 'none'];
+const GRIDS: readonly string[] = ['square', 'diamond'];
 const DRAWS: readonly string[] = ['none', 'enter', 'loop', 'cycle'];
-const PROPS = ['seed', 'cols', 'rows', 'symmetry', 'density', 'draw', 'noDots', 'weight', 'progress', 'delay', 'duration', 'period', 'label'] as const;
+const PROPS = ['seed', 'cols', 'rows', 'symmetry', 'density', 'draw', 'noDots', 'weight', 'progress', 'delay', 'duration', 'period', 'label', 'grid', 'singleLine', 'mirrors'] as const;
 
 const STYLE = `:host{display:block}
 :host([hidden]){display:none}
@@ -66,29 +67,25 @@ const DENSITY_SWING = [-0.15, -0.1, -0.04, 0, 0.06, 0.14, 0.2];
 
 const CACHE_MAX = 96;
 const cache = new Map<string, Kolam>();
-function design(cols: number, rows: number, symmetry: KolamSymmetry, density: number, seed: string): Kolam {
-  const key = `${cols}x${rows}|${symmetry}|${density}|${seed}`;
-  let k = cache.get(key);
-  if (!k) {
-    // The core throws on a grid with no interior mirror nodes (a 1x1 grid after its own
-    // clamping); draw the dot alone. Any other error is a real bug and propagates.
-    const oneByOne = Math.max(1, Math.floor(cols)) === 1 && Math.max(1, Math.floor(rows)) === 1;
-    k = oneByOne ? pulliOnly(cols, rows) : generateKolam({ cols, rows, seed, symmetry, density });
-    cache.set(key, k);
-    if (cache.size > CACHE_MAX) cache.delete(cache.keys().next().value as string);
-  }
+function cached<T extends Kolam | null>(key: string, make: () => T): Kolam | T {
+  const hit = cache.get(key);
+  if (hit) return hit;
+  const made = make();
+  if (!made) return made;
+  // A 1x1 grid has nowhere to weave: draw the dot alone, without the ring round it.
+  const k: Kolam = made.cols === 1 && made.rows === 1 ? { ...made, loops: [], lengths: [] } : made;
+  cache.set(key, k);
+  if (cache.size > CACHE_MAX) cache.delete(cache.keys().next().value as string);
   return k;
 }
 
-function pulliOnly(cols: number, rows: number): Kolam {
-  const c = Math.max(1, Math.floor(cols)), r = Math.max(1, Math.floor(rows)), u = 12;
-  const dots = [];
-  for (let j = 0; j < r; j++) {
-    for (let i = 0; i < c; i++) {
-      dots.push({ x: (2 * i + 1) * u, y: (2 * j + 1) * u, order: Math.hypot(i + 0.5 - c / 2, j + 0.5 - r / 2) / (Math.hypot(c / 2, r / 2) || 1) });
-    }
-  }
-  return { width: 2 * c * u, height: 2 * r * u, dots, loops: [], lengths: [], mirrors: new Map() };
+function design(o: KolamOptions): Kolam {
+  return cached(`${o.cols}x${o.rows}|${o.grid}|${o.symmetry}|${o.density}|${o.singleLine}|${o.seed}`, () => generateKolam(o));
+}
+
+/** The design a `mirrors` code spells out, or null when there is none or it is not valid. */
+function coded(code: string | null, singleLine: boolean): Kolam | null {
+  return code ? cached(`code|${singleLine}|${code}`, () => kolamFromCode(code, { singleLine })) : null;
 }
 
 function num(v: string | null, fallback: number): number {
@@ -101,7 +98,7 @@ function num(v: string | null, fallback: number): number {
 const Base = (typeof HTMLElement !== 'undefined' ? HTMLElement : class {}) as typeof HTMLElement;
 
 export class KolamArt extends Base {
-  static observedAttributes = ['seed', 'cols', 'rows', 'symmetry', 'density', 'draw', 'no-dots', 'weight', 'progress', 'delay', 'duration', 'period', 'label'];
+  static observedAttributes = ['seed', 'cols', 'rows', 'symmetry', 'density', 'draw', 'no-dots', 'weight', 'progress', 'delay', 'duration', 'period', 'label', 'grid', 'single-line', 'mirrors'];
 
   #root: ShadowRoot | null = null;
   #svg: SVGSVGElement | null = null;
@@ -135,6 +132,19 @@ export class KolamArt extends Base {
     return v !== null && SYMMETRIES.includes(v) ? (v as KolamSymmetry) : DEFAULTS.symmetry;
   }
   set symmetry(v: KolamSymmetry) { this.setAttribute('symmetry', v); }
+
+  get grid(): KolamGrid {
+    const v = this.getAttribute('grid');
+    return v !== null && GRIDS.includes(v) ? (v as KolamGrid) : DEFAULTS.grid;
+  }
+  set grid(v: KolamGrid) { this.setAttribute('grid', v); }
+
+  get singleLine(): boolean { return this.hasAttribute('single-line'); }
+  set singleLine(v: boolean) { this.toggleAttribute('single-line', !!v); }
+
+  /** A `kolamCode`. When valid it decides the whole design, and seed, cols, rows, grid, symmetry and density are not used. */
+  get mirrors(): string | null { return this.getAttribute('mirrors'); }
+  set mirrors(v: string | null) { if (v === null || v === undefined) this.removeAttribute('mirrors'); else this.setAttribute('mirrors', v); }
 
   get density(): number { return num(this.getAttribute('density'), DEFAULTS.density); }
   set density(v: number) { this.setAttribute('density', String(v)); }
@@ -281,7 +291,9 @@ export class KolamArt extends Base {
       seed = `${seed}~${this.#salt}~${this.#gen}`;
       density = Math.min(0.6, Math.max(0.15, density + DENSITY_SWING[hashSeed(seed) % DENSITY_SWING.length]));
     }
-    const k = design(cols, rows, this.symmetry, density, seed);
+    const singleLine = this.singleLine;
+    const k = coded(this.mirrors, singleLine)
+      ?? design({ cols, rows, seed, symmetry: this.symmetry, density, grid: this.grid, singleLine });
     svg.setAttribute('class', mode === 'enter' ? 'kolam-draw' : mode === 'loop' ? 'kolam-loop' : this.#cycling() ? 'kolam-cycle' : '');
     svg.style.setProperty('--kolam-delay', `${this.delay}ms`);
     svg.style.setProperty('--kolam-dur', `${this.duration}ms`);
