@@ -57,6 +57,7 @@
     "vitest": "^5.1.1"
   },
   "sideEffects": [
-    "./dist/element.js"
+    "./dist/element.js",
+    "./src/element.ts"
   ]
 }
