@@ -11,9 +11,14 @@
  *  - Each step between two nodes is drawn as a quarter circle round the one dot at a corner of
  *    that step's unit square. Consecutive steps share a tangent, so loops are smooth, and an
  *    isolated dot becomes a full circle: the classic kolam line that curls round every pulli.
+ *  - A diamond grid leaves out the corner dots. The nodes on its stepped edge are border mirrors, so
+ *    the line stays inside the diamond.
  */
 
 export type KolamSymmetry = 'd4' | 'd2' | 'none';
+
+/** square = every dot of cols x rows; diamond = rows that grow to the middle and shrink again (1-3-5-3-1). */
+export type KolamGrid = 'square' | 'diamond';
 
 export interface KolamOptions {
   cols: number;
@@ -30,6 +35,13 @@ export interface KolamOptions {
   spacing?: number;
   /** Hill-climb passes spent merging loops towards a single line. 0 = keep the random layout. */
   passes?: number;
+  /** Which dots of the cols x rows box exist. Ignored (square) with `wrap`. Default square. */
+  grid?: KolamGrid;
+  /**
+   * Always end with one closed line. The symmetry is kept if the search finds a single line with it;
+   * otherwise it is relaxed (d4 to d2, then a few single mirrors). See `Kolam.symmetry` for the outcome.
+   */
+  singleLine?: boolean;
 }
 
 export interface KolamDot { x: number; y: number; /** 0..1, distance from the centre (for staggered entry). */ order: number }
@@ -42,8 +54,16 @@ export interface Kolam {
   loops: string[];
   /** Length of each loop in output units. */
   lengths: number[];
-  /** Mirror state per interior node, keyed "x,y" in half units (exposed for tests). */
+  /** Mirror state per interior node, keyed "x,y" in half units: dot (i, j) is at (2i+1, 2j+1). */
   mirrors: Map<string, boolean>;
+  /** The dot grid this was drawn on. */
+  cols: number;
+  rows: number;
+  grid: KolamGrid;
+  /** True when the whole kolam is one closed line (wrap mode: one loop on the torus). */
+  singleLine: boolean;
+  /** The symmetry the mirrors really have, which can be more or less than was asked for. `none` in wrap mode. */
+  symmetry: KolamSymmetry;
 }
 
 /** FNV-1a: a stable 32-bit hash for string seeds. */
@@ -84,6 +104,49 @@ function interiorNodes(W: number, H: number, wrap: boolean): Array<[number, numb
   return out;
 }
 
+/** Whether dot (i, j) belongs to the diamond inscribed in cols x rows. The middle row and column are always full. */
+function inDiamond(i: number, j: number, cols: number, rows: number): boolean {
+  const a = Math.abs(2 * i + 1 - cols), b = Math.abs(2 * j + 1 - rows);
+  return a <= 1 || b <= 1 || a * rows + b * cols <= cols * rows;
+}
+
+/** The fixed part of a grid: which nodes can hold a mirror, and what is closed off. */
+interface Board {
+  cols: number;
+  rows: number;
+  W: number;
+  H: number;
+  wrap: boolean;
+  grid: KolamGrid;
+  /** Nodes between two existing dots, in reading order. */
+  nodes: Array<[number, number]>;
+  /** 1 = the unit square belongs to a missing dot (indexed by its top-left corner). */
+  closed: Uint8Array;
+  /** 1 = a permanent mirror on the diamond's stepped edge. */
+  walls: Layout;
+}
+
+function makeBoard(cols: number, rows: number, grid: KolamGrid, wrap: boolean): Board {
+  const W = 2 * cols, H = 2 * rows, stride = W + 1;
+  const closed = new Uint8Array(stride * (H + 1));
+  const walls: Layout = new Uint8Array(stride * (H + 1));
+  let nodes = interiorNodes(W, H, wrap);
+  if (grid === 'diamond') {
+    const has = (x: number, y: number) => inDiamond((x - 1) / 2, (y - 1) / 2, cols, rows);
+    for (let y = 1; y < H; y += 2) {
+      for (let x = 1; x < W; x += 2) {
+        if (!has(x, y)) for (const sq of [0, 1, stride, stride + 1]) closed[(y - 1) * stride + x - 1 + sq] = 1;
+      }
+    }
+    nodes = nodes.filter(([x, y]) => {
+      const [p, q] = isOdd(x) ? [has(x, y - 1), has(x, y + 1)] : [has(x - 1, y), has(x + 1, y)];
+      if (p !== q) walls[y * stride + x] = 1;
+      return p && q;
+    });
+  }
+  return { cols, rows, W, H, wrap, grid, nodes, closed, walls };
+}
+
 /** Canonical representative of a node's orbit under the chosen symmetry. */
 function orbitKey(x: number, y: number, W: number, H: number, symmetry: KolamSymmetry): string {
   if (symmetry === 'none') return `${x},${y}`;
@@ -96,24 +159,17 @@ function orbitKey(x: number, y: number, W: number, H: number, symmetry: KolamSym
 /** Mirror layouts are flat arrays indexed by node: y * (W + 1) + x. */
 type Layout = Uint8Array;
 
-/** Random symmetric mirror layout, plus the node groups (orbits) that must flip together. */
-function placeMirrors(W: number, H: number, opts: Required<Pick<KolamOptions, 'symmetry' | 'density' | 'wrap'>>, rand: () => number) {
-  const mirrors: Layout = new Uint8Array((W + 1) * (H + 1));
+/** The node groups (orbits) that must flip together to keep a symmetry. */
+function orbitsOf({ W, H, wrap, nodes }: Board, symmetry: KolamSymmetry): number[][] {
   const orbits = new Map<string, number[]>();
-  const symmetry = opts.wrap ? 'none' : opts.symmetry;
-  for (const [x, y] of interiorNodes(W, H, opts.wrap)) {
-    const k = orbitKey(x, y, W, H, symmetry);
+  for (const [x, y] of nodes) {
+    const k = orbitKey(x, y, W, H, wrap ? 'none' : symmetry);
     const idx = y * (W + 1) + x;
     const group = orbits.get(k);
-    if (group) {
-      mirrors[idx] = mirrors[group[0]];
-      group.push(idx);
-    } else {
-      mirrors[idx] = rand() < opts.density ? 1 : 0;
-      orbits.set(k, [idx]);
-    }
+    if (group) group.push(idx);
+    else orbits.set(k, [idx]);
   }
-  return { mirrors, orbits: [...orbits.values()] };
+  return [...orbits.values()];
 }
 
 interface Step { ax: number; ay: number; bx: number; by: number }
@@ -121,11 +177,12 @@ interface Step { ax: number; ay: number; bx: number; by: number }
 /**
  * Follow the line from every unvisited (node, heading) until each loop closes.
  * With `collect` false it only counts loops (the search calls this hundreds of times).
+ * `labels`, when given, receives the loop number of every unit square.
  */
-function traceLoops(W: number, H: number, wrap: boolean, mirrors: Layout, collect = true): Step[][] {
+function traceLoops({ W, H, wrap, closed }: Board, mirrors: Layout, collect = true, labels?: Int32Array): Step[][] {
   const stride = W + 1;
   // Each step is the diagonal of exactly one unit square, so a square index marks it visited.
-  const visited = new Uint8Array(stride * (H + 1));
+  const visited = closed.slice();
   const square = (ax: number, ay: number, bx: number, by: number) => {
     let sx = Math.min(ax, bx), sy = Math.min(ay, by);
     if (wrap) { sx = mod(sx, W); sy = mod(sy, H); }
@@ -145,7 +202,9 @@ function traceLoops(W: number, H: number, wrap: boolean, mirrors: Layout, collec
         // Wrap mode: each step starts on a node inside the tile and may end one step outside it.
         do {
           const nx = cx + dx, ny = cy + dy;
-          visited[square(cx, cy, nx, ny)] = 1;
+          const sq = square(cx, cy, nx, ny);
+          visited[sq] = 1;
+          if (labels) labels[sq] = loops.length;
           if (collect) loop.push({ ax: cx, ay: cy, bx: nx, by: ny });
           cx = wrap ? mod(nx, W) : nx;
           cy = wrap ? mod(ny, H) : ny;
@@ -201,29 +260,21 @@ function tilePath(loops: Step[][], u: number, W: number, H: number): string {
   return parts.join('');
 }
 
-export function generateKolam(options: KolamOptions): Kolam {
-  const cols = Math.max(1, Math.floor(options.cols));
-  const rows = Math.max(1, Math.floor(options.rows));
-  const wrap = options.wrap ?? false;
-  const symmetry: KolamSymmetry = options.symmetry === 'd4' && cols !== rows ? 'd2' : options.symmetry ?? 'd2';
-  const density = Math.min(1, Math.max(0, options.density ?? 0.35));
-  const spacing = options.spacing ?? 24;
-  const passes = Math.max(0, options.passes ?? (wrap ? 0 : 4));
-  const u = spacing / 2;
-  const W = 2 * cols, H = 2 * rows;
-  const rand = prng(hashSeed(options.seed));
-
-  // Start from a random symmetric layout, then walk towards one closed loop (a true sikku kolam).
-  // Moves flip a whole orbit of nodes (so the symmetry holds); a move is kept when it doesn't add
-  // loops, so the walk can cross plateaus. The mirror share stays inside a band so it never
-  // collapses into the plain diagonal lattice (no mirrors), which would look the same for every seed.
-  const { mirrors, orbits } = placeMirrors(W, H, { symmetry, density, wrap }, rand);
-  const total = orbits.reduce((n, g) => n + g.length, 0) || 1;
-  let on = orbits.reduce((n, g) => n + (mirrors[g[0]] ? g.length : 0), 0);
+/**
+ * Walk towards one closed loop (a true sikku kolam), changing `mirrors` in place; returns the loop count.
+ * Moves flip a whole orbit of nodes (so the symmetry holds); a move is kept when it doesn't add
+ * loops, so the walk can cross plateaus. The mirror share stays inside a band so it never
+ * collapses into the plain diagonal lattice (no mirrors), which would look the same for every seed.
+ */
+function search(board: Board, mirrors: Layout, orbits: number[][], density: number, passes: number, rand: () => number): number {
+  const count = () => traceLoops(board, mirrors, false).length;
+  if (orbits.length === 0) return count();
+  const total = orbits.reduce((n, g) => n + g.length, 0);
+  let on = orbits.reduce((n, g) => n + g.reduce((m, i) => m + mirrors[i], 0), 0);
   const lo = Math.max(1, Math.round(total * Math.max(0.12, density * 0.5)));
   const hi = Math.round(total * Math.min(0.8, density * 1.6 + 0.1));
   const flip = (group: number[]) => { for (const i of group) { mirrors[i] ^= 1; on += mirrors[i] ? 1 : -1; } };
-  const score = () => traceLoops(W, H, wrap, mirrors, false).length + (on < lo || on > hi ? 1000 : 0);
+  const score = () => count() + (on < lo || on > hi ? 1000 : 0);
   let current = score();
   let best = { score: current, layout: mirrors.slice() };
   // Stop after a stretch with no new best: some symmetries (full d4) can't reach a single line.
@@ -241,12 +292,52 @@ export function generateKolam(options: KolamOptions): Kolam {
     }
   }
   mirrors.set(best.layout);
-  const loops = traceLoops(W, H, wrap, mirrors);
+  return count();
+}
 
+/**
+ * Join every loop into one, changing `mirrors` in place. Two strands pass each node; when they belong
+ * to different loops, flipping that node's mirror always splices the two loops together. The dots are
+ * connected, so one pass over the nodes with a union-find (as in Kruskal's algorithm) leaves one loop.
+ */
+function joinLoops(board: Board, mirrors: Layout): void {
+  const { W, H, nodes } = board, stride = W + 1;
+  const labels = new Int32Array(stride * (H + 1));
+  const parent = traceLoops(board, mirrors, false, labels).map((_, i) => i);
+  const find = (i: number): number => { while (parent[i] !== i) i = parent[i] = parent[parent[i]]; return i; };
+  let left = parent.length;
+  // From the centre outwards, so the few odd mirrors sit in the busiest part of the design.
+  const far = ([x, y]: [number, number]) => (x - W / 2) ** 2 + (y - H / 2) ** 2;
+  for (const [x, y] of nodes.slice().sort((p, q) => far(p) - far(q))) {
+    if (left === 1) return;
+    // The four unit squares round the node hold its two strands.
+    const roots = [[x - 1, y - 1], [x, y - 1], [x - 1, y], [x, y]].map(([sx, sy]) => find(labels[mod(sy, H) * stride + mod(sx, W)]));
+    const other = roots.find((id) => id !== roots[0]);
+    if (other === undefined) continue;
+    mirrors[y * stride + x] ^= 1;
+    parent[other] = roots[0];
+    left--;
+  }
+}
+
+/** The highest symmetry the mirror layout has. */
+function symmetryOf({ W, H, wrap, nodes }: Board, mirrors: Layout): KolamSymmetry {
+  if (wrap) return 'none';
+  const at = (x: number, y: number) => mirrors[y * (W + 1) + x];
+  if (!nodes.every(([x, y]) => at(x, y) === at(W - x, y) && at(x, y) === at(x, H - y))) return 'none';
+  return W === H && nodes.every(([x, y]) => at(x, y) === at(y, x)) ? 'd4' : 'd2';
+}
+
+/** Trace a finished mirror layout and turn it into paths and dots. */
+function build(board: Board, mirrors: Layout, spacing: number): Kolam {
+  const { cols, rows, W, H, wrap, grid, nodes } = board;
+  const u = spacing / 2;
+  const loops = traceLoops(board, mirrors);
   const cxm = cols / 2, cym = rows / 2, maxD = Math.hypot(cxm, cym) || 1;
   const dots: KolamDot[] = [];
   for (let j = 0; j < rows; j++) {
     for (let i = 0; i < cols; i++) {
+      if (grid === 'diamond' && !inDiamond(i, j, cols, rows)) continue;
       dots.push({ x: (2 * i + 1) * u, y: (2 * j + 1) * u, order: Math.hypot(i + 0.5 - cxm, j + 0.5 - cym) / maxD });
     }
   }
@@ -260,8 +351,89 @@ export function generateKolam(options: KolamOptions): Kolam {
     dots,
     loops: wrap ? [tilePath(sorted, u, W, H)] : sorted.map((l) => loopPath(l, u)),
     lengths: sorted.map((l) => l.length * stepLength),
-    mirrors: new Map(interiorNodes(W, H, wrap).map(([x, y]) => [`${x},${y}`, mirrors[y * (W + 1) + x] === 1])),
+    mirrors: new Map(nodes.map(([x, y]) => [`${x},${y}`, mirrors[y * (W + 1) + x] === 1])),
+    cols,
+    rows,
+    grid,
+    singleLine: loops.length === 1,
+    symmetry: symmetryOf(board, mirrors),
   };
+}
+
+export function generateKolam(options: KolamOptions): Kolam {
+  const cols = Math.max(1, Math.floor(options.cols));
+  const rows = Math.max(1, Math.floor(options.rows));
+  const wrap = options.wrap ?? false;
+  const symmetry: KolamSymmetry = options.symmetry === 'd4' && cols !== rows ? 'd2' : options.symmetry ?? 'd2';
+  const density = Math.min(1, Math.max(0, options.density ?? 0.35));
+  const passes = Math.max(0, options.passes ?? (wrap ? 0 : 4));
+  const board = makeBoard(cols, rows, !wrap && options.grid === 'diamond' ? 'diamond' : 'square', wrap);
+  const rand = prng(hashSeed(options.seed));
+
+  // Start from a random symmetric layout, then search from there.
+  const orbits = orbitsOf(board, symmetry);
+  const scatter = (groups: number[][]) => {
+    const layout = board.walls.slice();
+    for (const group of groups) if (rand() < density) for (const i of group) layout[i] = 1;
+    return layout;
+  };
+  let mirrors: Layout = scatter(orbits);
+  const count = search(board, mirrors, orbits, density, passes, rand);
+  if (options.singleLine && count > 1) mirrors = toSingleLine();
+  return build(board, mirrors, options.spacing ?? 24);
+
+  /** Relax d4 to d2, restart a few times, and as a last resort splice the leftover loops together. */
+  function toSingleLine(): Layout {
+    const looser = symmetry === 'd4' ? orbitsOf(board, 'd2') : orbits;
+    if (looser !== orbits && search(board, mirrors, looser, density, passes, rand) === 1) return mirrors;
+    // With an even number of both rows and columns no d2 layout is a single line, so don't look for one.
+    const hopeless = wrap || symmetry === 'none' || (cols % 2 === 0 && rows % 2 === 0);
+    const tries = hopeless || passes === 0 ? 0 : Math.min(12, Math.floor(1200 / (cols * rows)));
+    for (let i = 0; i < tries; i++) {
+      const fresh = scatter(looser);
+      if (search(board, fresh, looser, density, passes, rand) === 1) return fresh;
+    }
+    joinLoops(board, mirrors);
+    return mirrors;
+  }
+}
+
+const CODE_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+
+/**
+ * A short, URL-safe text for a kolam's exact design: `7x7-…`, or `7x7d-…` for a diamond.
+ * It holds the grid and one bit per mirror, not the seed. `kolamFromCode` reads it back.
+ */
+export function kolamCode(k: Pick<Kolam, 'cols' | 'rows' | 'grid' | 'mirrors'>): string {
+  if (k.mirrors.has('0,1')) throw new TypeError('kolamCode: a seamless (wrap) kolam has no code');
+  let out = `${k.cols}x${k.rows}${k.grid === 'diamond' ? 'd' : ''}-`;
+  const { nodes } = makeBoard(k.cols, k.rows, k.grid, false);
+  for (let i = 0; i < nodes.length; i += 6) {
+    let six = 0;
+    for (let b = 0; b < 6; b++) six = six * 2 + (i + b < nodes.length && k.mirrors.get(`${nodes[i + b][0]},${nodes[i + b][1]}`) ? 1 : 0);
+    out += CODE_CHARS[six];
+  }
+  return out;
+}
+
+/** The kolam a code stands for, or null when the text is not a valid code. `singleLine` joins its loops into one. */
+export function kolamFromCode(code: string, options: Pick<KolamOptions, 'spacing' | 'singleLine'> = {}): Kolam | null {
+  const m = /^([1-9]\d*)x([1-9]\d*)(d?)-([\w-]*)$/.exec(code.trim());
+  if (!m) return null;
+  const cols = Number(m[1]), rows = Number(m[2]), data = m[4];
+  // A grid this much larger than its data cannot be valid; refuse before allocating it.
+  if (cols * rows > 24 * data.length + 100) return null;
+  const board = makeBoard(cols, rows, m[3] ? 'diamond' : 'square', false);
+  const { nodes, W } = board;
+  if (data.length !== Math.ceil(nodes.length / 6)) return null;
+  const mirrors = board.walls.slice();
+  for (let i = 0; i < data.length * 6; i++) {
+    if (!((CODE_CHARS.indexOf(data[Math.floor(i / 6)]) >> (5 - (i % 6))) & 1)) continue;
+    if (i >= nodes.length) return null; // stray padding bits: not something kolamCode writes
+    mirrors[nodes[i][1] * (W + 1) + nodes[i][0]] = 1;
+  }
+  if (options.singleLine) joinLoops(board, mirrors);
+  return build(board, mirrors, options.spacing ?? 24);
 }
 
 /** A seamless background tile (use as a CSS mask so it recolours with the theme). */
