@@ -14,9 +14,9 @@ describe('playground state', () => {
 
   it('round-trips through the URL', () => {
     const s: PlaygroundState = {
-      seed: 'M-014 & co', cols: 9, rows: 4, grid: 'diamond', symmetry: 'd2', density: 0.2, singleLine: true, mirrors: null, draw: 'cycle', noDots: true,
+      seed: 'M-014 & co', cols: 9, rows: 4, grid: 'frame', thickness: 2, symmetry: 'd2', density: 0.2, singleLine: true, mirrors: null, line: 'double', palette: '#111, rgb(1, 2, 3)', fill: '#eee', draw: 'cycle', noDots: true,
       weight: 3.5, progress: 0.5, delay: 300, duration: 1800, period: 9000,
-      line: '#112233', dot: '#aabbcc', bg: '#fefefe',
+      color: '#112233', dot: '#aabbcc', bg: '#fefefe',
     };
     expect(stateFromQuery(queryFromState(s))).toEqual(s);
   });
@@ -30,6 +30,19 @@ describe('playground state', () => {
     expect(stateFromQuery(`mirrors=${code}&cols=9&single=1`)).toEqual(s);
     expect(tagFor(s)).toContain(`mirrors="${code}"`);
     expect(tagFor(s)).not.toMatch(/seed=|cols=|rows=|grid=|single-line/);
+  });
+
+  it('keeps old links working: `line` is the colour, `style` the line style', () => {
+    expect(stateFromQuery('line=112233&duration=1800')).toEqual({ ...DEFAULT_STATE, color: '#112233', duration: 1800 });
+    expect(stateFromQuery('style=chalk').line).toBe('chalk');
+    expect(stateFromQuery('style=zigzag&grid=hexagon')).toEqual(DEFAULT_STATE);
+  });
+
+  it('tag carries the new looks, escaped', () => {
+    const tag = tagFor({ ...DEFAULT_STATE, grid: 'frame', thickness: 2, line: 'chalk', palette: 'red, "x"', fill: ' ', draw: 'hand' });
+    expect(tag).toContain('grid="frame" thickness="2"');
+    expect(tag).toContain('line="chalk" palette="red, &quot;x&quot;" draw="hand"');
+    expect(tag).not.toMatch(/fill=|duration=/);
   });
 
   it('ignores a bad or oversized code', () => {

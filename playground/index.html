@@ -37,6 +37,9 @@
       <div class="presets" role="group" aria-label="Presets">
         <button type="button" data-preset="medallion">Medallion</button>
         <button type="button" data-preset="diamond">Diamond</button>
+        <button type="button" data-preset="rangoli">Rangoli</button>
+        <button type="button" data-preset="staggered">Staggered</button>
+        <button type="button" data-preset="chalk">Chalk</button>
         <button type="button" data-preset="ring">Ring</button>
         <button type="button" data-preset="divider">Divider</button>
         <button type="button" data-preset="loader">Loader</button>
@@ -47,7 +50,12 @@
         <textarea id="tag" readonly rows="3"></textarea>
         <div class="actions">
           <button type="button" id="copy">Copy tag</button>
-          <button type="button" id="download">Download SVG</button>
+          <span class="pair">
+            <select id="format" aria-label="Download as">
+              <option value="svg">SVG</option><option value="png">PNG</option><option value="sheet">Practice sheet</option><option value="plot">Plotter SVG</option>
+            </select>
+            <button type="button" id="download">Download</button>
+          </span>
           <span id="status" role="status" aria-live="polite"></span>
         </div>
       </div>
@@ -65,26 +73,33 @@
       <div class="field"><label for="rows">Rows</label><input id="rows" type="number" min="1" max="40" step="1" placeholder="same as columns" /></div>
       <div class="field">
         <label for="grid">Dot grid</label>
-        <select id="grid"><option value="square">square</option><option value="diamond">diamond</option></select>
+        <select id="grid"><option value="square">square</option><option value="diamond">diamond</option><option value="staggered">staggered</option><option value="frame">frame</option></select>
       </div>
+      <div class="field" id="thickness-field" hidden><label for="thickness">Frame rings</label><input id="thickness" type="number" min="1" max="20" step="1" /></div>
       <div class="field">
         <label for="symmetry">Symmetry</label>
-        <select id="symmetry"><option value="d4">d4 (square)</option><option value="d2">d2 (mirrored)</option><option value="none">none</option></select>
+        <select id="symmetry"><option value="d4">d4 (square)</option><option value="d2">d2 (both ways)</option><option value="d1">d1 (left/right)</option><option value="none">none</option></select>
       </div>
       <div class="field">
         <label for="draw">Draw</label>
-        <select id="draw"><option value="none">none</option><option value="enter">enter</option><option value="loop">loop</option><option value="cycle">cycle</option></select>
+        <select id="draw"><option value="none">none</option><option value="enter">enter</option><option value="hand">hand</option><option value="loop">loop</option><option value="cycle">cycle</option></select>
       </div>
       <div class="field wide"><label for="density">Density <output id="density-out"></output></label><input id="density" type="range" min="0" max="1" step="0.01" /></div>
       <div class="field check"><input id="singleLine" type="checkbox" /><label for="singleLine">One unbroken line (single-line)</label></div>
+      <div class="field">
+        <label for="line">Line style</label>
+        <select id="line"><option value="round">round</option><option value="pointed">pointed</option><option value="double">double</option><option value="chalk">chalk</option></select>
+      </div>
       <div class="field wide"><label for="weight">Line weight <output id="weight-out"></output></label><input id="weight" type="range" min="0.5" max="8" step="0.1" /></div>
       <div class="field wide"><label for="progress">Progress <output id="progress-out"></output></label><input id="progress" type="range" min="0" max="1" step="0.01" /></div>
       <div class="field"><label for="delay">Delay (ms)</label><input id="delay" type="number" min="0" step="50" /></div>
-      <div class="field"><label for="duration">Duration (ms)</label><input id="duration" type="number" min="100" step="100" /></div>
+      <div class="field"><label for="duration">Duration (ms)</label><input id="duration" type="number" min="100" step="100" placeholder="2400" /></div>
       <div class="field"><label for="period">Cycle period (ms)</label><input id="period" type="number" min="1000" step="500" /></div>
       <div class="field check"><input id="noDots" type="checkbox" /><label for="noDots">Hide the pullis (no-dots)</label></div>
-      <div class="field"><label for="line">Line colour</label><input id="line" type="color" /></div>
+      <div class="field"><label for="color">Line colour</label><input id="color" type="color" /></div>
       <div class="field"><label for="dot">Pulli colour</label><input id="dot" type="color" /></div>
+      <div class="field wide"><label for="palette">Loop colours</label><input id="palette" type="text" spellcheck="false" placeholder="#7a2e1f, #c8501a, teal" /></div>
+      <div class="field wide"><label for="fill">Fill colours</label><input id="fill" type="text" spellcheck="false" placeholder="#f7d9a0, #f1b7a0" /></div>
       <div class="field"><label for="bg">Background</label><input id="bg" type="color" /></div>
       <div class="field wide">
         <label for="code">Design code</label>
@@ -93,6 +108,13 @@
       </div>
       <div class="field"><button type="button" id="reset">Reset all</button></div>
     </form>
+    <section class="framed" aria-label="Frame demo">
+      <kolam-frame id="frame" thickness="1" single-line>
+        <h2>Frame anything</h2>
+        <p>This border is a kolam too, woven to fit whatever is inside it. Resize the window and it is woven again.</p>
+        <code>&lt;kolam-frame seed="…"&gt; your content &lt;/kolam-frame&gt;</code>
+      </kolam-frame>
+    </section>
   </main>
 
   <script type="module" src="./main.ts"></script>

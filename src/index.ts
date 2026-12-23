@@ -12,20 +12,33 @@
  *    that step's unit square. Consecutive steps share a tangent, so loops are smooth, and an
  *    isolated dot becomes a full circle: the classic kolam line that curls round every pulli.
  *  - A diamond grid leaves out the corner dots. The nodes on its stepped edge are border mirrors, so
- *    the line stays inside the diamond.
+ *    the line stays inside the diamond. A frame grid leaves out the middle in the same way.
+ *  - A staggered grid is the same lattice turned by 45 degrees: rows of dots offset by half a step, each
+ *    dot next to the ones diagonally above and below it. Everything up to the drawing works on the
+ *    unturned lattice; `Board.place` turns the result.
  */
 
-export type KolamSymmetry = 'd4' | 'd2' | 'none';
+/** d4 = all eight, d2 = left/right and top/bottom, d1 = left/right only. */
+export type KolamSymmetry = 'd4' | 'd2' | 'd1' | 'none';
 
-/** square = every dot of cols x rows; diamond = rows that grow to the middle and shrink again (1-3-5-3-1). */
-export type KolamGrid = 'square' | 'diamond';
+/**
+ * square = every dot of cols x rows; diamond = rows that grow to the middle and shrink again (1-3-5-3-1);
+ * staggered = rows of cols and cols - 1 dots in turn, offset by half a step; frame = only the outer dots.
+ */
+export type KolamGrid = 'square' | 'diamond' | 'staggered' | 'frame';
+
+/** round = smooth turns; pointed = every turn comes to a tip; double = two parallel lines; chalk = round, with a rough powdery edge. */
+export type KolamLine = 'round' | 'pointed' | 'double' | 'chalk';
 
 export interface KolamOptions {
   cols: number;
   rows: number;
   /** Any string or number; the same seed always gives the same kolam. */
   seed: string | number;
-  /** d4 = square medallion (needs cols === rows), d2 = mirrored left/right and top/bottom. */
+  /**
+   * d4 = square medallion (needs cols === rows), d2 = mirrored left/right and top/bottom, d1 = left/right only.
+   * A staggered grid allows d2 with an odd number of rows and d1 with an even one; higher requests are lowered.
+   */
   symmetry?: KolamSymmetry;
   /** Probability that an interior node holds a mirror (0..1). Low = long weaving lines, high = more rings. */
   density?: number;
@@ -37,6 +50,10 @@ export interface KolamOptions {
   passes?: number;
   /** Which dots of the cols x rows box exist. Ignored (square) with `wrap`. Default square. */
   grid?: KolamGrid;
+  /** How many rings of dots a `frame` grid keeps. Default 1. */
+  thickness?: number;
+  /** How the line is drawn. It never changes the design. Default round. With `wrap`, chalk is drawn round. */
+  line?: KolamLine;
   /**
    * Always end with one closed line. The symmetry is kept if the search finds a single line with it;
    * otherwise it is relaxed (d4 to d2, then a few single mirrors). See `Kolam.symmetry` for the outcome.
@@ -52,14 +69,20 @@ export interface Kolam {
   dots: KolamDot[];
   /** One SVG path per closed loop (wrap mode: one path of loose arcs, see `tile`). */
   loops: string[];
+  /** The paths to stroke, in the order of `loops`: the same paths, or two side by side per loop for a double line. */
+  strands: string[];
   /** Length of each loop in output units. */
   lengths: number[];
-  /** Mirror state per interior node, keyed "x,y" in half units: dot (i, j) is at (2i+1, 2j+1). */
+  /** Mirror state per interior node, keyed "x,y" in half units: dot (i, j) is at (2i+1, 2j+1). `kolamNodes` gives their places. */
   mirrors: Map<string, boolean>;
   /** The dot grid this was drawn on. */
   cols: number;
   rows: number;
   grid: KolamGrid;
+  /** Rings of dots in a frame; 0 on every other grid. */
+  thickness: number;
+  line: KolamLine;
+  spacing: number;
   /** True when the whole kolam is one closed line (wrap mode: one loop on the torus). */
   singleLine: boolean;
   /** The symmetry the mirrors really have, which can be more or less than was asked for. `none` in wrap mode. */
@@ -91,7 +114,8 @@ export function prng(seed: number): () => number {
 
 const mod = (v: number, m: number) => ((v % m) + m) % m;
 const isOdd = (v: number) => mod(v, 2) === 1;
-const DIRS: ReadonlyArray<readonly [number, number]> = [[1, 1], [1, -1], [-1, 1], [-1, -1]];
+type Pair = readonly [number, number];
+const DIRS: ReadonlyArray<Pair> = [[1, 1], [1, -1], [-1, 1], [-1, -1]];
 
 /** All interior nodes (half units). In wrap mode the border nodes are interior too. */
 function interiorNodes(W: number, H: number, wrap: boolean): Array<[number, number]> {
@@ -114,60 +138,107 @@ function inDiamond(i: number, j: number, cols: number, rows: number): boolean {
 interface Board {
   cols: number;
   rows: number;
+  /** Size of the lattice in half units. */
   W: number;
   H: number;
   wrap: boolean;
   grid: KolamGrid;
-  /** Nodes between two existing dots, in reading order. */
+  thickness: number;
+  /** Nodes between two existing dots, in reading order of the lattice. */
   nodes: Array<[number, number]>;
+  /** Every node a line can pass, border included, in the order loops are looked for. */
+  starts: Pair[];
   /** 1 = the unit square belongs to a missing dot (indexed by its top-left corner). */
   closed: Uint8Array;
-  /** 1 = a permanent mirror on the diamond's stepped edge. */
+  /** 1 = a permanent mirror on the edge of the dots. */
   walls: Layout;
+  /** Whether the lattice has a dot at (i, j). */
+  has: (i: number, j: number) => boolean;
+  /** Size of the drawing, and where a lattice point lands on it, in half units. */
+  size: Pair;
+  place: (x: number, y: number) => Pair;
+  /** Reflections of the lattice as seen on the drawing; null where the dots do not allow one. */
+  flips: { leftRight: Flip; topBottom: Flip | null; diagonal: Flip | null };
 }
+type Flip = (x: number, y: number) => Pair;
 
-function makeBoard(cols: number, rows: number, grid: KolamGrid, wrap: boolean): Board {
-  const W = 2 * cols, H = 2 * rows, stride = W + 1;
+function makeBoard(cols: number, rows: number, asked: KolamGrid, wrap: boolean, rings = 1): Board {
+  // Staggered dots only touch diagonally, so a single row or column would fall apart into loose dots.
+  const grid = wrap || (asked === 'staggered' && (cols < 2 || rows < 2)) ? 'square' : asked;
+  const thickness = grid === 'frame' ? Math.min(Math.ceil(Math.min(cols, rows) / 2), Math.max(1, Math.floor(rings) || 1)) : 0;
+  const turned = grid === 'staggered';
+  const n = cols + Math.floor((rows - 1) / 2);
+  const W = 2 * (turned ? n : cols), H = 2 * (turned ? n : rows), stride = W + 1;
+  const has = (i: number, j: number): boolean => {
+    if (grid === 'diamond') return inDiamond(i, j, cols, rows);
+    if (grid === 'frame') return Math.min(i, j, cols - 1 - i, rows - 1 - j) < thickness;
+    if (!turned) return true;
+    const x = i - j + cols - 1, y = i + j - cols + 1; // half steps across, rows down
+    return x >= 0 && x <= 2 * cols - 2 && y >= 0 && y < rows;
+  };
   const closed = new Uint8Array(stride * (H + 1));
   const walls: Layout = new Uint8Array(stride * (H + 1));
   let nodes = interiorNodes(W, H, wrap);
-  if (grid === 'diamond') {
-    const has = (x: number, y: number) => inDiamond((x - 1) / 2, (y - 1) / 2, cols, rows);
+  if (grid !== 'square') {
+    const dot = (x: number, y: number) => has((x - 1) / 2, (y - 1) / 2);
     for (let y = 1; y < H; y += 2) {
       for (let x = 1; x < W; x += 2) {
-        if (!has(x, y)) for (const sq of [0, 1, stride, stride + 1]) closed[(y - 1) * stride + x - 1 + sq] = 1;
+        if (!dot(x, y)) for (const sq of [0, 1, stride, stride + 1]) closed[(y - 1) * stride + x - 1 + sq] = 1;
       }
     }
     nodes = nodes.filter(([x, y]) => {
-      const [p, q] = isOdd(x) ? [has(x, y - 1), has(x, y + 1)] : [has(x - 1, y), has(x + 1, y)];
+      const [p, q] = isOdd(x) ? [dot(x, y - 1), dot(x, y + 1)] : [dot(x - 1, y), dot(x + 1, y)];
       if (p !== q) walls[y * stride + x] = 1;
       return p && q;
     });
   }
-  return { cols, rows, W, H, wrap, grid, nodes, closed, walls };
+  const starts: Pair[] = [];
+  const open = (x: number, y: number) => x >= 0 && y >= 0 && x < W && y < H && closed[y * stride + x] === 0;
+  for (let y = 0; y <= (wrap ? H - 1 : H); y++) {
+    for (let x = 1 - (y % 2); x <= (wrap ? W - 1 : W); x += 2) {
+      if (wrap || open(x - 1, y - 1) || open(x, y - 1) || open(x - 1, y) || open(x, y)) starts.push([x, y]);
+    }
+  }
+  return {
+    cols, rows, W, H, wrap, grid, thickness, nodes, starts, closed, walls, has,
+    size: turned ? [2 * cols * Math.SQRT2, (rows + 1) * Math.SQRT2] : [W, H],
+    place: turned ? (x, y) => [((x - y) / 2 + cols) * Math.SQRT2, ((x + y) / 2 - cols + 1) * Math.SQRT2] : (x, y) => [x, y],
+    flips: turned
+      ? { leftRight: (x, y) => [y, x], topBottom: rows % 2 === 1 ? (x, y) => [W - y, W - x] : null, diagonal: null }
+      : { leftRight: (x, y) => [W - x, y], topBottom: (x, y) => [x, H - y], diagonal: W === H ? (x, y) => [y, x] : null },
+  };
 }
 
-/** Canonical representative of a node's orbit under the chosen symmetry. */
-function orbitKey(x: number, y: number, W: number, H: number, symmetry: KolamSymmetry): string {
-  if (symmetry === 'none') return `${x},${y}`;
-  const pts: Array<[number, number]> = [[x, y], [W - x, y], [x, H - y], [W - x, H - y]];
-  if (symmetry === 'd4') for (const [a, b] of pts.slice()) pts.push([b, a]);
-  pts.sort((p, q) => p[0] - q[0] || p[1] - q[1]);
-  return `${pts[0][0]},${pts[0][1]}`;
+/** The closest symmetry to the requested one that the grid allows. */
+function allowed({ wrap, flips }: Board, symmetry: KolamSymmetry): KolamSymmetry {
+  if (wrap) return 'none';
+  if (symmetry === 'd4' && !flips.diagonal) symmetry = 'd2';
+  return symmetry === 'd2' && !flips.topBottom ? 'd1' : symmetry;
+}
+
+/** Every place a node goes under a symmetry, itself included (with repeats). */
+function images(board: Board, x: number, y: number, symmetry: KolamSymmetry): Pair[] {
+  const sym = allowed(board, symmetry), { leftRight, topBottom, diagonal } = board.flips;
+  let pts: Pair[] = [[x, y]];
+  const add = (f: Flip | null) => { if (f) pts = [...pts, ...pts.map(([a, b]) => f(a, b))]; };
+  if (sym !== 'none') add(leftRight);
+  if (sym === 'd2' || sym === 'd4') add(topBottom);
+  if (sym === 'd4') add(diagonal);
+  return pts;
 }
 
 /** Mirror layouts are flat arrays indexed by node: y * (W + 1) + x. */
 type Layout = Uint8Array;
 
 /** The node groups (orbits) that must flip together to keep a symmetry. */
-function orbitsOf({ W, H, wrap, nodes }: Board, symmetry: KolamSymmetry): number[][] {
-  const orbits = new Map<string, number[]>();
-  for (const [x, y] of nodes) {
-    const k = orbitKey(x, y, W, H, wrap ? 'none' : symmetry);
-    const idx = y * (W + 1) + x;
+function orbitsOf(board: Board, symmetry: KolamSymmetry): number[][] {
+  const orbits = new Map<number, number[]>();
+  const index = (p: Pair) => p[1] * (board.W + 1) + p[0];
+  for (const [x, y] of board.nodes) {
+    const k = Math.min(...images(board, x, y, symmetry).map(index));
     const group = orbits.get(k);
-    if (group) group.push(idx);
-    else orbits.set(k, [idx]);
+    if (group) group.push(index([x, y]));
+    else orbits.set(k, [index([x, y])]);
   }
   return [...orbits.values()];
 }
@@ -179,7 +250,7 @@ interface Step { ax: number; ay: number; bx: number; by: number }
  * With `collect` false it only counts loops (the search calls this hundreds of times).
  * `labels`, when given, receives the loop number of every unit square.
  */
-function traceLoops({ W, H, wrap, closed }: Board, mirrors: Layout, collect = true, labels?: Int32Array): Step[][] {
+function traceLoops({ W, H, wrap, closed, starts }: Board, mirrors: Layout, collect = true, labels?: Int32Array): Step[][] {
   const stride = W + 1;
   // Each step is the diagonal of exactly one unit square, so a square index marks it visited.
   const visited = closed.slice();
@@ -191,30 +262,27 @@ function traceLoops({ W, H, wrap, closed }: Board, mirrors: Layout, collect = tr
   const inside = (x: number, y: number) => wrap || (x >= 0 && x <= W && y >= 0 && y <= H);
   const max = 4 * stride * (H + 1) + 8;
   const loops: Step[][] = [];
-  for (let y = 0; y <= (wrap ? H - 1 : H); y++) {
-    for (let x = 0; x <= (wrap ? W - 1 : W); x++) {
-      if (mod(x + y, 2) !== 1) continue;
-      for (const [dx0, dy0] of DIRS) {
-        if (!inside(x + dx0, y + dy0) || visited[square(x, y, x + dx0, y + dy0)]) continue;
-        const loop: Step[] = [];
-        let cx = x, cy = y, dx = dx0, dy = dy0, n = 0;
-        // The dynamics is a permutation of (node, heading), so it always comes back to the start.
-        // Wrap mode: each step starts on a node inside the tile and may end one step outside it.
-        do {
-          const nx = cx + dx, ny = cy + dy;
-          const sq = square(cx, cy, nx, ny);
-          visited[sq] = 1;
-          if (labels) labels[sq] = loops.length;
-          if (collect) loop.push({ ax: cx, ay: cy, bx: nx, by: ny });
-          cx = wrap ? mod(nx, W) : nx;
-          cy = wrap ? mod(ny, H) : ny;
-          // Turn at the node: the border is all mirrors; an even-x node sits between a left and a
-          // right dot, so its mirror stands vertical (flip dx), else it lies flat (flip dy).
-          const mirror = (!wrap && (cx === 0 || cx === W || cy === 0 || cy === H)) || mirrors[cy * stride + cx] === 1;
-          if (mirror) { if (isOdd(cx)) dy = -dy; else dx = -dx; }
-        } while (!(cx === x && cy === y && dx === dx0 && dy === dy0) && ++n < max);
-        loops.push(loop);
-      }
+  for (const [x, y] of starts) {
+    for (const [dx0, dy0] of DIRS) {
+      if (!inside(x + dx0, y + dy0) || visited[square(x, y, x + dx0, y + dy0)]) continue;
+      const loop: Step[] = [];
+      let cx = x, cy = y, dx = dx0, dy = dy0, n = 0;
+      // The dynamics is a permutation of (node, heading), so it always comes back to the start.
+      // Wrap mode: each step starts on a node inside the tile and may end one step outside it.
+      do {
+        const nx = cx + dx, ny = cy + dy;
+        const sq = square(cx, cy, nx, ny);
+        visited[sq] = 1;
+        if (labels) labels[sq] = loops.length;
+        if (collect) loop.push({ ax: cx, ay: cy, bx: nx, by: ny });
+        cx = wrap ? mod(nx, W) : nx;
+        cy = wrap ? mod(ny, H) : ny;
+        // Turn at the node: the border is all mirrors; an even-x node sits between a left and a
+        // right dot, so its mirror stands vertical (flip dx), else it lies flat (flip dy).
+        const mirror = (!wrap && (cx === 0 || cx === W || cy === 0 || cy === H)) || mirrors[cy * stride + cx] === 1;
+        if (mirror) { if (isOdd(cx)) dy = -dy; else dx = -dx; }
+      } while (!(cx === x && cy === y && dx === dx0 && dy === dy0) && ++n < max);
+      loops.push(loop);
     }
   }
   return loops;
@@ -225,36 +293,71 @@ const fmt = (v: number) => (Math.round(v * 100) / 100).toString();
 /** How hard a turn hugs its node: 0 = cut the corner, 1 = run into the node. */
 const BEND = 0.82;
 
+/** How a line is drawn: where points land, how its turns look, and how far it runs beside the true line. */
+interface Pen {
+  put: (x: number, y: number) => string;
+  bend: number;
+  pointed: boolean;
+  /** Sideways shift in half units: 0, or plus and minus for the two strands of a double line. */
+  side: number;
+}
+
+/** Half the gap between the strands of a double line, in half units. */
+const DOUBLE_SHIFT = 0.16;
+
+function penFor(board: Board, u: number, line: KolamLine, side = 0): Pen {
+  const { place } = board;
+  return {
+    put: (x, y) => { const [px, py] = place(x, y); return `${fmt(px * u)} ${fmt(py * u)}`; },
+    // The outer strand of a double line needs room at the mirrors, where two turns meet back to back.
+    bend: line === 'double' ? 0.55 : BEND,
+    pointed: line === 'pointed',
+    side,
+  };
+}
+
 /**
  * The stretch of line through one node: from the middle of the step arriving there to the middle
  * of the step leaving it. Crossing straight on it is a diagonal line (the X between two pullis);
  * meeting a mirror it is a rounded U-turn that hugs the pulli behind the mirror.
  * Path points are always step midpoints, which sit between dots, so the line never touches a pulli.
  */
-function through(nx: number, ny: number, din: readonly [number, number], dout: readonly [number, number], u: number, move: boolean): string {
-  const m0x = nx - din[0] / 2, m0y = ny - din[1] / 2;
-  const m1x = nx + dout[0] / 2, m1y = ny + dout[1] / 2;
-  const head = move ? `M${fmt(m0x * u)} ${fmt(m0y * u)}` : '';
-  if (din[0] === dout[0] && din[1] === dout[1]) return `${head}L${fmt(m1x * u)} ${fmt(m1y * u)}`;
-  const c1x = m0x + BEND * (nx - m0x), c1y = m0y + BEND * (ny - m0y);
-  const c2x = m1x + BEND * (nx - m1x), c2y = m1y + BEND * (ny - m1y);
-  return `${head}C${fmt(c1x * u)} ${fmt(c1y * u)} ${fmt(c2x * u)} ${fmt(c2y * u)} ${fmt(m1x * u)} ${fmt(m1y * u)}`;
+function through(nx: number, ny: number, din: Pair, dout: Pair, pen: Pen, move: boolean): string {
+  const { put, bend, side } = pen;
+  const s = side * Math.SQRT1_2; // the steps are diagonals, sqrt(2) long
+  const m0x = nx - din[0] / 2 - s * din[1], m0y = ny - din[1] / 2 + s * din[0];
+  const m1x = nx + dout[0] / 2 - s * dout[1], m1y = ny + dout[1] / 2 + s * dout[0];
+  const head = move ? `M${put(m0x, m0y)}` : '';
+  if (din[0] === dout[0] && din[1] === dout[1]) return `${head}L${put(m1x, m1y)}`;
+  // Where the two shifted straights would meet (the node itself when there is no shift).
+  const tx = nx - s * (din[1] + dout[1]), ty = ny + s * (din[0] + dout[0]);
+  if (pen.pointed) {
+    // Two mirrored curves that swing in and rise to a tip on the line from the pulli to the node.
+    const mx = (m0x + m1x) / 2, my = (m0y + m1y) / 2, ax = tx - mx, ay = ty - my;
+    const tip = put(mx + 0.72 * ax, my + 0.72 * ay);
+    const near = (x: number, y: number) => put(mx + 0.4 * ax + 0.22 * (x - mx), my + 0.4 * ay + 0.22 * (y - my));
+    const out = (x: number, y: number) => put(x + 0.4 * (tx - x), y + 0.4 * (ty - y));
+    return `${head}C${out(m0x, m0y)} ${near(m0x, m0y)} ${tip}C${near(m1x, m1y)} ${out(m1x, m1y)} ${put(m1x, m1y)}`;
+  }
+  const c1x = m0x + bend * (tx - m0x), c1y = m0y + bend * (ty - m0y);
+  const c2x = m1x + bend * (tx - m1x), c2y = m1y + bend * (ty - m1y);
+  return `${head}C${put(c1x, c1y)} ${put(c2x, c2y)} ${put(m1x, m1y)}`;
 }
 
 const dir = (s: Step) => [s.bx - s.ax, s.by - s.ay] as const;
 
-function loopPath(loop: Step[], u: number): string {
-  return loop.map((s, i) => through(s.bx, s.by, dir(s), dir(loop[(i + 1) % loop.length]), u, i === 0)).join('') + 'Z';
+function loopPath(loop: Step[], pen: Pen): string {
+  return loop.map((s, i) => through(s.bx, s.by, dir(s), dir(loop[(i + 1) % loop.length]), pen, i === 0)).join('') + 'Z';
 }
 
 /** Wrap mode: each node's stretch on its own, plus copies shifted by a period where it spills over an edge. */
-function tilePath(loops: Step[][], u: number, W: number, H: number): string {
+function tilePath(loops: Step[][], pen: Pen, W: number, H: number): string {
   const parts: string[] = [];
   const copies = (v: number, P: number) => [0, ...(v - 0.5 < 0 ? [P] : []), ...(v + 0.5 > P ? [-P] : [])];
   for (const loop of loops) {
     loop.forEach((s, i) => {
       const nx = mod(s.bx, W), ny = mod(s.by, H);
-      for (const sx of copies(nx, W)) for (const sy of copies(ny, H)) parts.push(through(nx + sx, ny + sy, dir(s), dir(loop[(i + 1) % loop.length]), u, true));
+      for (const sx of copies(nx, W)) for (const sy of copies(ny, H)) parts.push(through(nx + sx, ny + sy, dir(s), dir(loop[(i + 1) % loop.length]), pen, true));
     });
   }
   return parts.join('');
@@ -321,40 +424,72 @@ function joinLoops(board: Board, mirrors: Layout): void {
 }
 
 /** The highest symmetry the mirror layout has. */
-function symmetryOf({ W, H, wrap, nodes }: Board, mirrors: Layout): KolamSymmetry {
+function symmetryOf({ W, wrap, nodes, flips }: Board, mirrors: Layout): KolamSymmetry {
   if (wrap) return 'none';
-  const at = (x: number, y: number) => mirrors[y * (W + 1) + x];
-  if (!nodes.every(([x, y]) => at(x, y) === at(W - x, y) && at(x, y) === at(x, H - y))) return 'none';
-  return W === H && nodes.every(([x, y]) => at(x, y) === at(y, x)) ? 'd4' : 'd2';
+  const keeps = (f: Flip | null) => f !== null && nodes.every(([x, y]) => {
+    const [a, b] = f(x, y);
+    return mirrors[y * (W + 1) + x] === mirrors[b * (W + 1) + a];
+  });
+  if (!keeps(flips.leftRight)) return 'none';
+  if (!keeps(flips.topBottom)) return 'd1';
+  return keeps(flips.diagonal) ? 'd4' : 'd2';
+}
+
+/** Every dot of the board as lattice (i, j), row by row as drawn. */
+function dotsOf({ cols, rows, grid, has }: Board): Pair[] {
+  const out: Pair[] = [];
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      // Staggered: column c of row r sits 2c (+1 in odd rows) half steps across.
+      const x = 2 * c + (r % 2);
+      const dot: Pair = grid === 'staggered' ? [(x + r) / 2, (r - x) / 2 + cols - 1] : [c, r];
+      if (has(dot[0], dot[1])) out.push(dot);
+    }
+  }
+  return out;
 }
 
 /** Trace a finished mirror layout and turn it into paths and dots. */
-function build(board: Board, mirrors: Layout, spacing: number): Kolam {
-  const { cols, rows, W, H, wrap, grid, nodes } = board;
+function build(board: Board, mirrors: Layout, spacing: number, asked: KolamLine = 'round'): Kolam {
+  const { cols, rows, W, H, wrap, grid, thickness, nodes, size, place } = board;
   const u = spacing / 2;
+  // The roughening filter for chalk would not match up across the edges of a tile.
+  const line = wrap && asked === 'chalk' ? 'round' : asked;
   const loops = traceLoops(board, mirrors);
   const cxm = cols / 2, cym = rows / 2, maxD = Math.hypot(cxm, cym) || 1;
-  const dots: KolamDot[] = [];
-  for (let j = 0; j < rows; j++) {
-    for (let i = 0; i < cols; i++) {
-      if (grid === 'diamond' && !inDiamond(i, j, cols, rows)) continue;
-      dots.push({ x: (2 * i + 1) * u, y: (2 * j + 1) * u, order: Math.hypot(i + 0.5 - cxm, j + 0.5 - cym) / maxD });
-    }
-  }
+  const tidy = (v: number) => (grid === 'staggered' ? Math.round(v * 100) / 100 : v);
+  const dots: KolamDot[] = dotsOf(board).map(([i, j]) => {
+    const [x, y] = place(2 * i + 1, 2 * j + 1);
+    const order = grid === 'staggered'
+      ? Math.hypot(x - size[0] / 2, y - size[1] / 2) / Math.hypot(size[0] / 2, size[1] / 2)
+      : Math.hypot(i + 0.5 - cxm, j + 0.5 - cym) / maxD;
+    return { x: tidy(x * u), y: tidy(y * u), order };
+  });
 
   // Longest loop first, so a "draw one loop" empty state shows the main line.
   const sorted = loops.slice().sort((a, b) => b.length - a.length);
   const stepLength = Math.SQRT2 * u;
+  const draw = (pen: Pen) => (wrap ? [tilePath(sorted, pen, W, H)] : sorted.map((l) => loopPath(l, pen)));
+  const paths = draw(penFor(board, u, line === 'double' ? 'round' : line));
+  let strands = paths;
+  if (line === 'double') {
+    const [left, right] = [-DOUBLE_SHIFT, DOUBLE_SHIFT].map((side) => draw(penFor(board, u, line, side)));
+    strands = left.flatMap((d, i) => [d, right[i]]);
+  }
   return {
-    width: W * u,
-    height: H * u,
+    width: tidy(size[0] * u),
+    height: tidy(size[1] * u),
     dots,
-    loops: wrap ? [tilePath(sorted, u, W, H)] : sorted.map((l) => loopPath(l, u)),
+    loops: paths,
+    strands,
     lengths: sorted.map((l) => l.length * stepLength),
     mirrors: new Map(nodes.map(([x, y]) => [`${x},${y}`, mirrors[y * (W + 1) + x] === 1])),
     cols,
     rows,
     grid,
+    thickness,
+    line,
+    spacing,
     singleLine: loops.length === 1,
     symmetry: symmetryOf(board, mirrors),
   };
@@ -364,10 +499,10 @@ export function generateKolam(options: KolamOptions): Kolam {
   const cols = Math.max(1, Math.floor(options.cols));
   const rows = Math.max(1, Math.floor(options.rows));
   const wrap = options.wrap ?? false;
-  const symmetry: KolamSymmetry = options.symmetry === 'd4' && cols !== rows ? 'd2' : options.symmetry ?? 'd2';
   const density = Math.min(1, Math.max(0, options.density ?? 0.35));
   const passes = Math.max(0, options.passes ?? (wrap ? 0 : 4));
-  const board = makeBoard(cols, rows, !wrap && options.grid === 'diamond' ? 'diamond' : 'square', wrap);
+  const board = makeBoard(cols, rows, options.grid ?? 'square', wrap, options.thickness);
+  const symmetry = allowed(board, options.symmetry ?? 'd2');
   const rand = prng(hashSeed(options.seed));
 
   // Start from a random symmetric layout, then search from there.
@@ -380,14 +515,18 @@ export function generateKolam(options: KolamOptions): Kolam {
   let mirrors: Layout = scatter(orbits);
   const count = search(board, mirrors, orbits, density, passes, rand);
   if (options.singleLine && count > 1) mirrors = toSingleLine();
-  return build(board, mirrors, options.spacing ?? 24);
+  return build(board, mirrors, options.spacing ?? 24, options.line);
 
   /** Relax d4 to d2, restart a few times, and as a last resort splice the leftover loops together. */
   function toSingleLine(): Layout {
     const looser = symmetry === 'd4' ? orbitsOf(board, 'd2') : orbits;
     if (looser !== orbits && search(board, mirrors, looser, density, passes, rand) === 1) return mirrors;
     // With an even number of both rows and columns no d2 layout is a single line, so don't look for one.
-    const hopeless = wrap || symmetry === 'none' || (cols % 2 === 0 && rows % 2 === 0);
+    // Nor is any mirrored staggered one with two dots on the upright axis: a line that is its own mirror image
+    // crosses the axis at exactly two points, and each dot there already takes two.
+    const axisDots = cols % 2 === 1 ? Math.ceil(rows / 2) : Math.floor(rows / 2);
+    const hopeless = symmetry === 'none'
+      || (board.grid === 'staggered' ? axisDots > 1 : symmetry !== 'd1' && cols % 2 === 0 && rows % 2 === 0);
     const tries = hopeless || passes === 0 ? 0 : Math.min(12, Math.floor(1200 / (cols * rows)));
     for (let i = 0; i < tries; i++) {
       const fresh = scatter(looser);
@@ -400,14 +539,22 @@ export function generateKolam(options: KolamOptions): Kolam {
 
 const CODE_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
 
+type Drawn = Pick<Kolam, 'cols' | 'rows' | 'grid' | 'mirrors'> & { thickness?: number };
+
+/** The board behind a finished kolam. */
+function boardOf(k: Drawn, who: string): Board {
+  if (k.mirrors.has('0,1')) throw new TypeError(`${who}: not available for a seamless (wrap) kolam`);
+  return makeBoard(k.cols, k.rows, k.grid, false, k.thickness);
+}
+
 /**
- * A short, URL-safe text for a kolam's exact design: `7x7-…`, or `7x7d-…` for a diamond.
- * It holds the grid and one bit per mirror, not the seed. `kolamFromCode` reads it back.
+ * A short, URL-safe text for a kolam's exact design: `7x7-…`, with a letter for the other grids: `7x7d-…`
+ * (diamond), `7x7s-…` (staggered), `7x7f2-…` (a frame two dots thick).
+ * It holds the grid and one bit per mirror, not the seed or the line style. `kolamFromCode` reads it back.
  */
-export function kolamCode(k: Pick<Kolam, 'cols' | 'rows' | 'grid' | 'mirrors'>): string {
-  if (k.mirrors.has('0,1')) throw new TypeError('kolamCode: a seamless (wrap) kolam has no code');
-  let out = `${k.cols}x${k.rows}${k.grid === 'diamond' ? 'd' : ''}-`;
-  const { nodes } = makeBoard(k.cols, k.rows, k.grid, false);
+export function kolamCode(k: Drawn): string {
+  const { nodes, grid, thickness } = boardOf(k, 'kolamCode');
+  let out = `${k.cols}x${k.rows}${{ square: '', diamond: 'd', staggered: 's', frame: `f${thickness}` }[grid]}-`;
   for (let i = 0; i < nodes.length; i += 6) {
     let six = 0;
     for (let b = 0; b < 6; b++) six = six * 2 + (i + b < nodes.length && k.mirrors.get(`${nodes[i + b][0]},${nodes[i + b][1]}`) ? 1 : 0);
@@ -417,14 +564,19 @@ export function kolamCode(k: Pick<Kolam, 'cols' | 'rows' | 'grid' | 'mirrors'>):
 }
 
 /** The kolam a code stands for, or null when the text is not a valid code. `singleLine` joins its loops into one. */
-export function kolamFromCode(code: string, options: Pick<KolamOptions, 'spacing' | 'singleLine'> = {}): Kolam | null {
-  const m = /^([1-9]\d*)x([1-9]\d*)(d?)-([\w-]*)$/.exec(code.trim());
+export function kolamFromCode(code: string, options: Pick<KolamOptions, 'spacing' | 'singleLine' | 'line'> = {}): Kolam | null {
+  const m = /^([1-9]\d*)x([1-9]\d*)(d|s|f([1-9]\d*))?-([\w-]*)$/.exec(code.trim());
   if (!m) return null;
-  const cols = Number(m[1]), rows = Number(m[2]), data = m[4];
-  // A grid this much larger than its data cannot be valid; refuse before allocating it.
-  if (cols * rows > 24 * data.length + 100) return null;
-  const board = makeBoard(cols, rows, m[3] ? 'diamond' : 'square', false);
+  const cols = Number(m[1]), rows = Number(m[2]), data = m[5];
+  const grid = ({ d: 'diamond', s: 'staggered', f: 'frame' } as const)[(m[3] ?? '')[0]] ?? 'square';
+  // A lattice this much larger than its data cannot be valid; refuse before allocating it.
+  // Frames and long staggered grids are mostly empty, so those get a flat limit instead.
+  const n = cols + Math.floor(rows / 2);
+  if (grid === 'square' || grid === 'diamond' ? cols * rows > 24 * data.length + 100 : (grid === 'staggered' ? n * n : cols * rows) > 1e6) return null;
+  const board = makeBoard(cols, rows, grid, false, Number(m[4]));
   const { nodes, W } = board;
+  // The grid must be one kolamCode writes: not a staggered row of one, nor a frame thicker than it can be.
+  if (board.grid !== grid || (grid === 'frame' && board.thickness !== Number(m[4]))) return null;
   if (data.length !== Math.ceil(nodes.length / 6)) return null;
   const mirrors = board.walls.slice();
   for (let i = 0; i < data.length * 6; i++) {
@@ -433,7 +585,79 @@ export function kolamFromCode(code: string, options: Pick<KolamOptions, 'spacing
     mirrors[nodes[i][1] * (W + 1) + nodes[i][0]] = 1;
   }
   if (options.singleLine) joinLoops(board, mirrors);
-  return build(board, mirrors, options.spacing ?? 24);
+  return build(board, mirrors, options.spacing ?? 24, options.line);
+}
+
+export interface KolamNode {
+  /** The node's key in `Kolam.mirrors`. */
+  key: string;
+  x: number;
+  y: number;
+  /** Direction a mirror here lies in, in degrees clockwise from the x axis. */
+  angle: number;
+}
+
+/** Every place that can hold a mirror, in output units, top to bottom and left to right. For editors. */
+export function kolamNodes(k: Drawn & Pick<Kolam, 'spacing'>): KolamNode[] {
+  const { nodes, place, grid } = boardOf(k, 'kolamNodes');
+  const out = nodes.map(([x, y]) => {
+    const [px, py] = place(x, y);
+    return { key: `${x},${y}`, x: (px * k.spacing) / 2, y: (py * k.spacing) / 2, angle: (isOdd(x) ? 0 : 90) + (grid === 'staggered' ? 45 : 0) };
+  });
+  return out.sort((a, b) => (Math.abs(a.y - b.y) > 1e-6 ? a.y - b.y : a.x - b.x));
+}
+
+/** The keys of all mirrors that must change together with one to keep a symmetry (as far as the grid allows it). */
+export function mirrorImages(k: Drawn, key: string, symmetry: KolamSymmetry): string[] {
+  const [x, y] = key.split(',').map(Number);
+  return [...new Set(images(boardOf(k, 'mirrorImages'), x, y, symmetry).map(([a, b]) => `${a},${b}`))];
+}
+
+export interface KolamCell {
+  /** Closed path round one pulli, in the order of `Kolam.dots`. */
+  d: string;
+  /** 0 at the centre, one more for each ring outwards. */
+  ring: number;
+}
+
+/** The area the line encloses round every pulli, for colouring in. */
+export function kolamCells(k: Drawn & Pick<Kolam, 'spacing' | 'line'>): KolamCell[] {
+  const board = boardOf(k, 'kolamCells');
+  const { cols, rows, grid } = board;
+  const pen = penFor(board, k.spacing / 2, k.line === 'pointed' ? 'pointed' : 'round');
+  const round: Pair[] = [[1, 0], [0, 1], [-1, 0], [0, -1]];
+  return dotsOf(board).map(([i, j]) => {
+    let d = '';
+    round.forEach((e, n) => {
+      const before = round[(n + 3) % 4], after = round[(n + 1) % 4];
+      const x = 2 * i + 1 + e[0], y = 2 * j + 1 + e[1];
+      const din: Pair = [e[0] - before[0], e[1] - before[1]], dout: Pair = [after[0] - e[0], after[1] - e[1]];
+      // Anything that is not an open crossing (a mirror, or the edge of the dots) turns the line back.
+      if (k.mirrors.get(`${x},${y}`) === false) {
+        d += `${n === 0 ? `M${pen.put(x - din[0] / 2, y - din[1] / 2)}` : ''}L${pen.put(x, y)}L${pen.put(x + dout[0] / 2, y + dout[1] / 2)}`;
+      } else d += through(x, y, din, dout, pen, n === 0);
+    });
+    let ring: number;
+    if (grid === 'staggered') ring = Math.floor(Math.max(Math.abs(i - j), Math.abs(i + j - cols + 1 - (rows - 1) / 2)));
+    else {
+      const a = Math.abs(2 * i + 1 - cols), b = Math.abs(2 * j + 1 - rows);
+      ring = (grid === 'diamond' ? a + b : Math.max(a, b)) >> 1;
+    }
+    return { d: `${d}Z`, ring };
+  });
+}
+
+const SYMMETRY_WORDS: Record<KolamSymmetry, string> = {
+  d4: 'the same from all four sides', d2: 'mirrored left to right and top to bottom', d1: 'mirrored left to right', none: '',
+};
+
+/** A plain sentence about a kolam, for labels: "Diamond kolam, 5 by 5 dots, drawn in one unbroken line, …". */
+export function describeKolam(k: Kolam): string {
+  const kind = { square: 'Kolam', diamond: 'Diamond kolam', staggered: 'Staggered kolam', frame: 'Kolam frame' }[k.grid];
+  const dots = k.dots.length === 1 ? '1 dot' : `${k.cols} by ${k.rows} dots`;
+  if (k.loops.length === 0) return `${kind}, ${dots}`;
+  const lines = k.singleLine ? 'drawn in one unbroken line' : `drawn in ${k.lengths.length} loops`;
+  return [kind, dots, lines, SYMMETRY_WORDS[k.symmetry]].filter(Boolean).join(', ');
 }
 
 /** A seamless background tile (use as a CSS mask so it recolours with the theme). */
@@ -446,9 +670,98 @@ export function kolamStrip(n: number, seed: string | number, spacing = 14): Kola
   return generateKolam({ cols: n, rows: 1, seed, symmetry: 'd2', density: 0.12, spacing });
 }
 
+/** A border of dots `thickness` rings deep, woven round an empty middle. */
+export function kolamFrame(cols: number, rows: number, seed: string | number, options: Omit<KolamOptions, 'cols' | 'rows' | 'seed' | 'grid' | 'wrap'> = {}): Kolam {
+  return generateKolam({ ...options, cols, rows, seed, grid: 'frame' });
+}
+
+export interface KolamSvgOptions {
+  /** Line colours, one per loop in turn. Default: `stroke` for every loop. */
+  palette?: readonly string[];
+  /** Colours for the areas round the pullis, one per ring from the centre in turn. Not available with `wrap`. */
+  fill?: readonly string[];
+  /** Default: `stroke`. */
+  dotColor?: string;
+  background?: string;
+  /** Empty space on every side, so thick lines are not cut off. Default 0. */
+  padding?: number;
+}
+
+const esc = (v: string | number) => String(v).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+/** Each strand of a double line is thinner than the single line it stands for. */
+export const strandWidth = (k: Pick<Kolam, 'line'>, weight: number): number => (k.line === 'double' ? +(weight * 0.6).toFixed(4) : weight);
+
+/** Two kolams on one page may share an id only when their filters are the same, so it names the size. */
+export const chalkId = (k: Pick<Kolam, 'width' | 'height'>): string => `kolam-chalk-${fmt(k.width)}x${fmt(k.height)}`.replace(/\./g, '_');
+
+/** The filter that turns a clean line into rice flour: a ragged edge with some grain knocked out. */
+export function chalkFilter(k: Pick<Kolam, 'width' | 'height'>): string {
+  const id = chalkId(k);
+  const box = `x="-8" y="-8" width="${fmt(k.width + 16)}" height="${fmt(k.height + 16)}"`;
+  return `<filter id="${id}" filterUnits="userSpaceOnUse" ${box}>`
+    + '<feTurbulence type="fractalNoise" baseFrequency="0.45" numOctaves="2" seed="7" result="rough"/>'
+    + '<feDisplacementMap in="SourceGraphic" in2="rough" scale="1.7" xChannelSelector="R" yChannelSelector="G" result="line"/>'
+    + '<feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="2" seed="3"/>'
+    + '<feColorMatrix type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  -5 0 0 0 3.9" result="grain"/>'
+    + '<feComposite in="line" in2="grain" operator="in"/></filter>';
+}
+
 /** Self-contained SVG markup, for data URIs and canvas export. */
-export function kolamSvg(k: Kolam, stroke = '#000', strokeWidth = 1.6, dotRadius = 0): string {
-  const dots = dotRadius > 0 ? k.dots.map((d) => `<circle cx="${fmt(d.x)}" cy="${fmt(d.y)}" r="${dotRadius}" fill="${stroke}"/>`).join('') : '';
-  const paths = k.loops.map((d) => `<path d="${d}" fill="none" stroke="${stroke}" stroke-width="${strokeWidth}" stroke-linecap="round"/>`).join('');
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${k.width}" height="${k.height}" viewBox="0 0 ${k.width} ${k.height}">${paths}${dots}</svg>`;
+export function kolamSvg(k: Kolam, stroke = '#000', strokeWidth = 1.6, dotRadius = 0, options: KolamSvgOptions = {}): string {
+  const { palette = [], fill = [], dotColor = stroke, background, padding: p = 0 } = options;
+  const w = k.width + 2 * p, h = k.height + 2 * p;
+  const dots = dotRadius > 0 ? k.dots.map((d) => `<circle cx="${fmt(d.x)}" cy="${fmt(d.y)}" r="${dotRadius}" fill="${esc(dotColor)}"/>`).join('') : '';
+  const perLoop = k.strands.length / (k.loops.length || 1);
+  let paths = k.strands.map((d, i) => {
+    const colour = palette.length ? palette[Math.floor(i / perLoop) % palette.length] : stroke;
+    return `<path d="${d}" fill="none" stroke="${esc(colour)}" stroke-width="${strandWidth(k, strokeWidth)}" stroke-linecap="round"/>`;
+  }).join('');
+  if (k.line === 'chalk') paths = `<defs>${chalkFilter(k)}</defs><g filter="url(#${chalkId(k)})">${paths}</g>`;
+  const cells = fill.length ? kolamCells(k).map((c) => `<path d="${c.d}" fill="${esc(fill[c.ring % fill.length])}"/>`).join('') : '';
+  const back = background ? `<rect x="${0 - p}" y="${0 - p}" width="${w}" height="${h}" fill="${esc(background)}"/>` : '';
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="${0 - p} ${0 - p} ${w} ${h}">${back}${cells}${paths}${dots}</svg>`;
+}
+
+/** The same design with its dots `spacing` apart. */
+const respaced = (k: Kolam, spacing: number, line: KolamLine): Kolam => kolamFromCode(kolamCode(k), { spacing, line }) as Kolam;
+
+/**
+ * SVG for pen plotters, cutters and engravers: true millimetres, no transforms, and one closed path per loop, so a
+ * single-line kolam is drawn without lifting the pen. `dots` adds the pullis as small circles of that radius in mm.
+ */
+export function kolamPlot(k: Kolam, options: { width?: number; dots?: number } = {}): string {
+  const { width = 150, dots = 0 } = options;
+  const m = respaced(k, (width / k.width) * k.spacing, k.line === 'chalk' ? 'round' : k.line);
+  const pen = 'fill="none" stroke="#000" stroke-width="0.3" stroke-linecap="round" stroke-linejoin="round"';
+  const lines = m.strands.map((d) => `<path d="${d}"/>`).join('');
+  const circles = dots > 0 ? `<g id="pullis" ${pen}>${m.dots.map((d) => `<circle cx="${fmt(d.x)}" cy="${fmt(d.y)}" r="${dots}"/>`).join('')}</g>` : '';
+  const [w, h] = [fmt(m.width), fmt(m.height)];
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${w}mm" height="${h}mm" viewBox="0 0 ${w} ${h}"><g id="kolam" ${pen}>${lines}</g>${circles}</svg>`;
+}
+
+const PAPER = { a4: [210, 297], letter: [215.9, 279.4] } as const;
+
+/**
+ * A page to print and practise on: the pullis at full width, with a faint dashed line to trace (`guide`),
+ * and the finished kolam small at the foot. In millimetres; print it at 100%.
+ */
+export function kolamSheet(k: Kolam, options: { paper?: 'a4' | 'letter'; guide?: boolean; title?: string } = {}): string {
+  const { guide = true, title = '' } = options;
+  const [W, H] = PAPER[options.paper === 'letter' ? 'letter' : 'a4'];
+  const margin = 15, top = title ? 28 : margin, foot = 52;
+  const roomW = W - 2 * margin, roomH = H - top - foot - margin;
+  const place = (x: number, y: number, w: number, h: number, inner: string) =>
+    `<svg x="${fmt(x)}" y="${fmt(y)}" width="${fmt(w)}" height="${fmt(h)}" viewBox="-2 -2 ${fmt(k.width + 4)} ${fmt(k.height + 4)}">${inner}</svg>`;
+  const lines = (attrs: string) => `<g fill="none" stroke-linecap="round" ${attrs}>${k.loops.map((d) => `<path d="${d}"/>`).join('')}</g>`;
+  const dots = (radius: number) => k.dots.map((d) => `<circle cx="${fmt(d.x)}" cy="${fmt(d.y)}" r="${radius}"/>`).join('');
+  const text = (x: number, y: number, size: number, value: string, attrs = '') => `<text x="${fmt(x)}" y="${fmt(y)}" font-family="Georgia, serif" font-size="${size}" ${attrs}>${esc(value)}</text>`;
+  const fy = H - margin - foot + 8, fh = foot - 8;
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}mm" height="${H}mm" viewBox="0 0 ${W} ${H}"><rect width="${W}" height="${H}" fill="#fff"/>`
+    + (title ? text(W / 2, 20, 8, title, 'text-anchor="middle"') : '')
+    + place(margin, top, roomW, roomH, `${guide ? lines('stroke="#b8b8b8" stroke-width="0.7" stroke-dasharray="0.1 2.2"') : ''}${dots(1.4)}`)
+    + place(margin, fy, fh, fh, `${lines('stroke="#000" stroke-width="1.8"')}${dots(1.7)}`)
+    + text(margin + fh + 6, fy + 8, 4.5, describeKolam(k).split(', ').slice(0, 2).join(', '))
+    + text(margin + fh + 6, fy + 15, 4.5, describeKolam(k).split(', ').slice(2).join(', '), 'fill="#555"')
+    + '</svg>';
 }

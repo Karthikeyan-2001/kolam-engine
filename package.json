@@ -1,6 +1,6 @@
 {
   "name": "kolam-engine",
-  "version": "1.0.1",
+  "version": "1.1.0",
   "description": "Seeded, deterministic pulli (sikku) kolam generator that outputs SVG paths. No dependencies, no DOM.",
   "keywords": [
     "kolam",
@@ -29,10 +29,29 @@
     "./element": {
       "types": "./dist/element.d.ts",
       "default": "./dist/element.js"
+    },
+    "./frame": {
+      "types": "./dist/frame.d.ts",
+      "default": "./dist/frame.js"
+    },
+    "./react": {
+      "types": "./dist/react.d.ts",
+      "default": "./dist/react.js"
+    },
+    "./vue": {
+      "types": "./dist/vue.d.ts",
+      "default": "./dist/vue.js"
+    },
+    "./svelte": {
+      "types": "./dist/svelte.d.ts",
+      "default": "./dist/svelte.js"
     }
   },
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
+  "bin": {
+    "kolam-engine": "dist/cli.js"
+  },
   "directories": {
     "doc": "docs",
     "test": "test"
@@ -51,13 +70,27 @@
     "playground:build": "vite build --config playground/vite.config.ts"
   },
   "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
     "happy-dom": "^21.0.4",
+    "svelte": "^5.63.0",
     "typescript": "~6.0.2",
     "vite": "^8.4.3",
-    "vitest": "^5.1.1"
+    "vitest": "^5.1.1",
+    "vue": "^3.5.48"
   },
   "sideEffects": [
     "./dist/element.js",
-    "./src/element.ts"
+    "./dist/frame.js",
+    "./dist/react.js",
+    "./dist/vue.js",
+    "./dist/svelte.js",
+    "./dist/cli.js",
+    "./src/element.ts",
+    "./src/frame.ts",
+    "./src/react.ts",
+    "./src/vue.ts",
+    "./src/svelte.ts",
+    "./src/cli.ts"
   ]
 }

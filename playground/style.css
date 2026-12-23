@@ -55,6 +55,13 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
 .facts, .hint { margin: 0; text-align: center; color: var(--muted); font-size: 0.9rem; }
 .hint { max-width: 36rem; align-self: center; }
 small { color: var(--muted); }
+.framed { grid-column: 1 / -1; text-align: center; }
+.framed h2 { margin: 0.4rem 0; font: 600 1.5rem/1.2 var(--display); color: var(--line); }
+.framed p { margin: 0.4rem auto 0.8rem; max-width: 34rem; color: var(--muted); }
+.framed code { font-size: 0.82rem; overflow-wrap: anywhere; }
+.pair { display: flex; gap: 0.4rem; }
+.pair select { width: auto; border-radius: 999px; }
+.field[hidden] { display: none; }
 .presets, .editor { display: flex; flex-wrap: wrap; gap: 0.5rem; justify-content: center; }
 button {
   font: 500 0.9rem var(--body); color: var(--ink); background: transparent; cursor: pointer;

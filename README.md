@@ -1,8 +1,8 @@
 # kolam-engine
 
-[Playground](https://karthikeyan-2001.github.io/kolam-engine/): change every setting, design your own kolam mirror by mirror, copy the tag, download the SVG.
+[Playground](https://karthikeyan-2001.github.io/kolam-engine/): change every setting, design your own kolam mirror by mirror, copy the tag, download an SVG, a PNG, a printable practice sheet or a pen-plotter file.
 
-A generator for **pulli (sikku) kolams**, the line drawings traced around a grid of dots on doorsteps across Tamil Nadu. It returns SVG path data. The core is pure TypeScript with no dependencies, no DOM and no clock: the same seed always gives the same kolam. A separate `<kolam-art>` element draws and animates it in the browser.
+A generator for **pulli (sikku) kolams**, the line drawings traced around a grid of dots on doorsteps across Tamil Nadu. It returns SVG path data. The core is pure TypeScript with no dependencies, no DOM and no clock: the same seed always gives the same kolam. A separate `<kolam-art>` element draws and animates it in the browser, `<kolam-frame>` weaves a border round your content, and `npx kolam-engine` draws from the command line.
 
 It uses Gerdes' mirror-curve model. The line runs diagonally between the dots (pullis), mirrors between neighbouring dots bend it back, and a symmetric search merges the loops towards a single line.
 
@@ -31,26 +31,31 @@ Each attribute is also a property of the same name (`noDots` for `no-dots`, `sin
 | `seed` | `""` | Any string. The same seed always draws the same kolam |
 | `cols` | `5` | Dot grid columns |
 | `rows` | same as `cols` | Dot grid rows |
-| `grid` | `square` | `square`, or `diamond` for rows that grow to the middle and shrink again (1-3-5-3-1) |
-| `symmetry` | `d4` | `d4`, `d2` or `none`. `d4` falls back to `d2` on a non-square grid |
+| `grid` | `square` | `square`, `diamond`, `staggered` or `frame` (see [Grids](#grids)) |
+| `thickness` | `1` | Rings of dots in a `frame` grid |
+| `symmetry` | `d4` | `d4` (all four sides), `d2` (left/right and top/bottom), `d1` (left/right) or `none`. One the grid cannot have falls back to the next |
 | `density` | `0.35` | Share of mirrors, 0 to 1 |
 | `single-line` | absent | Present: always one unbroken line (see [One unbroken line](#one-unbroken-line)) |
-| `mirrors` | absent | A [design code](#your-own-designs). It decides the whole design, so `seed`, `cols`, `rows`, `grid`, `symmetry` and `density` are not used |
-| `draw` | `none` | `none`, `enter`, `loop` or `cycle` (see below) |
+| `mirrors` | absent | A [design code](#your-own-designs). It decides the whole design, so `seed`, `cols`, `rows`, `grid`, `thickness`, `symmetry` and `density` are not used |
+| `line` | `round` | `round`, `pointed`, `double` or `chalk` (see [Line styles](#line-styles)) |
+| `palette` | absent | Line colours separated by commas, one per loop in turn: `palette="#7a2e1f, teal"` |
+| `fill` | absent | Colours for the areas round the pullis, one per ring from the centre in turn |
+| `draw` | `none` | `none`, `enter`, `hand`, `loop` or `cycle` (see below) |
 | `no-dots` | absent | Present: hide the pullis |
 | `weight` | `2.2` | Line width in kolam units (dots are 24 apart). Dot radius is `max(1.6, weight × 0.95)` |
 | `progress` | `1` | Below 1, draws only that fraction of the main loop: an unfinished kolam |
-| `delay` | `0` | Milliseconds before `enter` starts |
-| `duration` | `2400` | Milliseconds for one trace in `enter` and `loop` |
+| `delay` | `0` | Milliseconds before `enter` or `hand` starts |
+| `duration` | `2400`, `9000` for `hand` | Milliseconds for one trace in `enter` and `loop`, for the whole drawing in `hand` |
 | `period` | `14000` | Milliseconds for one cycling design, start to finish. Values below 100 act as 100 |
-| `label` | absent | Non-empty: the element is `role="img"` with this `aria-label`. Absent or empty: `aria-hidden="true"` |
+| `label` | absent | Non-empty: the element is `role="img"` with this `aria-label`. `auto` writes one, like "Kolam, 7 by 7 dots, drawn in one unbroken line, mirrored left to right and top to bottom". Absent or empty: `aria-hidden="true"` |
 
-Bad values never throw. Text that is not a number, and unknown `grid`, `symmetry` or `draw` values, fall back to the default. A `mirrors` code that is not valid is ignored, and the seed draws instead. `cols`, `rows` and `density` are clamped by the core (`cols` and `rows` at least 1 and rounded down, `density` 0 to 1); the element clamps `progress` to 0 to 1 and `period` to at least 100. Other numbers (`weight`, `delay`, `duration`) are used as given.
+Bad values never throw. Text that is not a number, and unknown `grid`, `symmetry`, `line` or `draw` values, fall back to the default. Colours the browser does not know are left out. A `mirrors` code that is not valid is ignored, and the seed draws instead. `cols`, `rows` and `density` are clamped by the core (`cols` and `rows` at least 1 and rounded down, `density` 0 to 1); the element clamps `progress` to 0 to 1 and `period` to at least 100. Other numbers (`weight`, `delay`, `duration`) are used as given.
 
 ### Drawing modes
 
 - `none`: the finished kolam.
 - `enter`: the pullis appear from the centre outwards, then each loop traces itself once.
+- `hand`: one pen draws the whole kolam, one loop after another, slowing down in the turns and lifting between loops.
 - `loop`: the lines trace and erase forever. Made for loaders.
 - `cycle`: a design draws, holds and un-draws. Every `period` the element asks the engine for the next design, with the density varied a little. Each element plays its own series, so two with the same seed do not stay in step. With `mirrors`, the same design repeats.
 
@@ -60,9 +65,13 @@ Bad values never throw. Text that is not a number, and unknown `grid`, `symmetry
 |---|---|---|
 | `--kolam` | `currentColor` | Line colour |
 | `--kolam-dot` | `currentColor` | Pulli colour |
+| `--kolam-nib` | the line colour | The pen in `hand` |
 | `--kolam-stagger` | `160ms` | Delay between loops in `enter` |
 | `--ease-out` | `cubic-bezier(0.22, 1, 0.36, 1)` | Easing of the pulli animations |
 | `::part(svg)` | | The `<svg>` itself, for transforms and your own animation |
+| `::part(nib)` | | The pen in `hand` |
+
+`palette` and `fill` win over `--kolam`, and may use your own properties: `palette="var(--brand), var(--accent)"`.
 
 ```css
 kolam-art { width: 240px; --kolam: #7a1f3d; --kolam-dot: #c8963e; }
@@ -79,6 +88,50 @@ The element honours `prefers-reduced-motion: reduce` itself, because page CSS ca
 
 A kolam is decorative by default and is hidden from assistive technology. Add `label` when it carries meaning.
 
+## The `<kolam-frame>` element
+
+Weaves a kolam border round whatever you put inside, fitted to its size and woven again when that changes.
+
+```html
+<script type="module">
+  import 'kolam-engine/frame';
+</script>
+
+<kolam-frame seed="Meena & Arjun" single-line>
+  <h1>You are invited</h1>
+</kolam-frame>
+```
+
+It takes `seed`, `density`, `single-line`, `line`, `palette`, `fill`, `weight`, `no-dots` and `duration` as `<kolam-art>` does, and:
+
+| Attribute | Default | Meaning |
+|---|---|---|
+| `size` | `24` | Distance between dots in CSS pixels, adjusted a little so whole dots fit |
+| `thickness` | `1` | Rings of dots, 1 to 8 |
+| `symmetry` | `d2` | `d4`, `d2`, `d1` or `none` |
+| `draw` | `none` | `none` or `enter` |
+
+`--kolam` and `--kolam-dot` colour it, and `--kolam-frame-gap` (default `12px`) sets the space between border and content. The border is hidden from assistive technology and never takes clicks.
+
+## React, Vue and Svelte
+
+The elements work in any framework. For typed attributes, import the entry for yours, which also registers both elements:
+
+```ts
+import 'kolam-engine/react'; // or 'kolam-engine/vue', 'kolam-engine/svelte'
+```
+
+In Vue, tell the compiler that they are custom elements: `compilerOptions: { isCustomElement: (tag) => tag.startsWith('kolam-') }`.
+
+## Command line
+
+```sh
+npx kolam-engine --seed "Meena & Arjun" --cols 7 --single-line -o kolam.svg
+npx kolam-engine --seed "Meena & Arjun" --format sheet --title "Meena & Arjun" -o practice.svg
+```
+
+`--format` is `svg`, `sheet` (a printable practice page), `plot` (for pen plotters, in real millimetres), `code` or `json`. `npx kolam-engine --help` lists every option.
+
 ## Use the core directly
 
 ```ts
@@ -88,9 +141,21 @@ const kolam = generateKolam({ cols: 7, rows: 7, seed: 'Meena & Arjun', symmetry:
 element.innerHTML = kolamSvg(kolam, 'currentColor', 1.6, 2);
 ```
 
-### Diamond grids
+### Grids
 
-`grid: 'diamond'` keeps only the dots of the diamond inside `cols` × `rows`: 1-3-5-3-1 for 5 × 5, 2-4-6-6-4-2 for 6 × 6. It works with every symmetry and size.
+- `square`: every dot of `cols` × `rows`.
+- `diamond`: only the dots of the diamond inside it, 1-3-5-3-1 for 5 × 5, 2-4-6-6-4-2 for 6 × 6.
+- `staggered`: every second row is shifted by half a dot and has one dot fewer, 5-4-5-4-5 for 5 × 5. It has no `d4`, and `d2` needs an odd number of rows. With fewer than 2 columns or rows it is a plain grid.
+- `frame`: only the outer `thickness` rings, leaving the middle open.
+
+### Line styles
+
+`line` changes how the design is drawn, never the design itself: `round`, `pointed` (turns come to a tip), `double` (two parallel lines) or `chalk` (a rough, powdery line made with an SVG filter). Draw `kolam.strands` rather than `kolam.loops` to get the style: a double line has two strands per loop. Seamless (`wrap`) kolams draw `chalk` as `round`.
+
+```ts
+const kolam = generateKolam({ cols: 9, rows: 9, seed: 'Pongal', symmetry: 'd4', grid: 'diamond', line: 'double' });
+kolamSvg(kolam, '#7a2e1f', 2.2, 2, { palette: ['#7a2e1f', '#2f6f5e'], fill: ['#f7d9a0', '#cfe3c8'] });
+```
 
 ### One unbroken line
 
@@ -102,7 +167,7 @@ kolam.loops.length; // always 1
 kolam.symmetry;     // 'd2': what the result really has
 ```
 
-A single line sometimes costs symmetry, because most fully symmetric (`d4`) kolams have several loops. The engine gives up as little as it can: first `d4` becomes `d2`, and only then are a few single mirrors flipped to join the last loops. For `d4` or `d2`, choose an odd number of columns or rows to keep the two-way symmetry; when both are even no such single line exists. On very large grids the search is shorter and may give up symmetry sooner.
+A single line sometimes costs symmetry, because most fully symmetric (`d4`) kolams have several loops. The engine gives up as little as it can: first `d4` becomes `d2`, and only then are a few single mirrors flipped to join the last loops. For `d4` or `d2`, choose an odd number of columns or rows to keep the two-way symmetry; when both are even no such single line exists. Staggered grids lose most of their symmetry this way, except the very narrow ones. On very large grids the search is shorter and may give up symmetry sooner.
 
 ### Your own designs
 
@@ -111,7 +176,7 @@ A design code is a short text holding the exact design, mirror by mirror. Make o
 ```ts
 import { kolamCode, kolamFromCode } from 'kolam-engine';
 
-const code = kolamCode(kolam);      // like '7x7-…', or '7x7d-…' for a diamond; safe in URLs
+const code = kolamCode(kolam);      // like '7x7-…', '7x7d-…' for a diamond, '7x7s-…' staggered, '7x7f1-…' a frame; safe in URLs
 const same = kolamFromCode(code);   // the same kolam, or null if the text is not a code
 ```
 
@@ -123,20 +188,29 @@ const same = kolamFromCode(code);   // the same kolam, or null if the text is no
 
 | Export | What it does |
 |---|---|
-| `generateKolam(options)` | Builds a `Kolam`: `width`, `height`, `dots`, `loops` (SVG path strings), `lengths`, `mirrors`, `cols`, `rows`, `grid`, `singleLine`, `symmetry` |
+| `generateKolam(options)` | Builds a `Kolam`: `width`, `height`, `dots`, `loops` (SVG path strings), `strands` (the paths to stroke for its `line` style), `lengths`, `mirrors`, `cols`, `rows`, `grid`, `thickness`, `line`, `spacing`, `singleLine`, `symmetry` |
 | `kolamCode(kolam)` | The kolam's design code. Throws on a seamless (`wrap`) kolam |
-| `kolamFromCode(code, { spacing, singleLine })` | The kolam for a code, or `null` when it is not valid. `singleLine` joins its loops into one |
+| `kolamFromCode(code, { spacing, singleLine, line })` | The kolam for a code, or `null` when it is not valid. `singleLine` joins its loops into one |
 | `kolamTile(seed, cols = 6, spacing = 22)` | A seamless background tile |
 | `kolamStrip(n, seed, spacing = 14)` | A one-row chain for dividers |
-| `kolamSvg(kolam, stroke, strokeWidth, dotRadius)` | Self-contained SVG markup |
+| `kolamFrame(cols, rows, seed, options)` | A frame of dots with an open middle |
+| `kolamSvg(kolam, stroke, strokeWidth, dotRadius, options)` | Self-contained SVG markup. `options`: `palette`, `fill`, `dotColor`, `background`, `padding` |
+| `kolamSheet(kolam, { paper, guide, title })` | A practice page to print, `'a4'` or `'letter'`: the dots, a dotted line to trace and a small finished copy |
+| `kolamPlot(kolam, { width, dots })` | SVG for pen plotters and cutters: plain paths in millimetres, no filters or transforms |
+| `kolamCells(kolam)` | The closed area round each pulli as `{ d, ring }`, for filling |
+| `kolamNodes(kolam)`, `mirrorImages(kolam, key, symmetry)` | Where each mirror sits, and the mirrors that change with it: for building an editor |
+| `describeKolam(kolam)` | One sentence saying what the kolam is, for a label |
+| `strandWidth(kolam, weight)`, `chalkFilter(kolam)`, `chalkId(kolam)` | What you need to draw the line styles yourself |
 | `hashSeed(seed)`, `prng(seed)` | The seeded hash and random generator |
 
 | Option | Default | Meaning |
 |---|---|---|
 | `cols`, `rows` | required | Size of the dot grid |
 | `seed` | required | String or number |
-| `symmetry` | `'d2'` | `'d4'` (square only, else `d2`), `'d2'` or `'none'` |
-| `grid` | `'square'` | `'square'` or `'diamond'`. Ignored with `wrap` |
+| `symmetry` | `'d2'` | `'d4'` (only when `cols` equals `rows`, else `d2`), `'d2'`, `'d1'` (left/right only) or `'none'` |
+| `grid` | `'square'` | `'square'`, `'diamond'`, `'staggered'` or `'frame'`. Ignored with `wrap` |
+| `thickness` | `1` | Rings of dots in a frame |
+| `line` | `'round'` | `'round'`, `'pointed'`, `'double'` or `'chalk'` |
 | `singleLine` | `false` | Always end with one closed line (with `wrap`, one loop per tile) |
 | `density` | `0.35` | Share of mirrors, 0 to 1. Low gives long weaving lines, high gives more rings |
 | `wrap` | `false` | Tile seamlessly |
