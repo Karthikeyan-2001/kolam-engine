@@ -176,7 +176,7 @@ const tick = async (ms: number) => { vi.advanceTimersByTime(ms); await Promise.r
 const gEl = (el: Element) => el.shadowRoot!.querySelector('g');
 
 describe('<kolam-art> drawing modes', () => {
-  afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
+  afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
   it('shadow styles carry the animations', async () => {
     const el = await mount('<kolam-art seed="a"></kolam-art>');
@@ -209,6 +209,8 @@ describe('<kolam-art> drawing modes', () => {
 
   it('cycle swaps in the next design each period', async () => {
     vi.useFakeTimers();
+    // A fixed salt: with a random one, two of the three designs are the same about 1 time in 40.
+    vi.spyOn(Math, 'random').mockReturnValue(0.5);
     const el = await mount('<kolam-art draw="cycle" period="1000" seed="ring" cols="7"></kolam-art>');
     const g0 = gEl(el), d0 = d(el);
     expect(el.shadowRoot!.querySelector('svg')!.classList.contains('kolam-cycle')).toBe(true);
