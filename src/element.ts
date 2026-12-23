@@ -6,9 +6,10 @@
  * nothing: the class below extends an empty stand-in and nothing is registered.
  * In such an environment `KolamArt` must not be instantiated.
  */
-import { describeKolam, generateKolam, hashSeed, kolamFromCode, type Kolam, type KolamGrid, type KolamLine, type KolamOptions, type KolamSymmetry } from './index.js';
+import { describeKolam, generateKolam, hashSeed, kolamFromCode, type Kolam, type KolamGrid, type KolamLine, type KolamOptions, type KolamPattern, type KolamSymmetry } from './index.js';
+import { bakeChalk } from './chalk.js';
 import { drawByHand } from './hand.js';
-import { Base, GRIDS, LINES, SYMMETRIES, colours, makeShadow, num, oneOf, paint, upgradeProperties } from './paint.js';
+import { Base, GRIDS, LINES, PATTERNS, SYMMETRIES, colours, makeShadow, num, oneOf, paint, upgradeProperties } from './paint.js';
 
 export type KolamDraw = 'none' | 'enter' | 'hand' | 'loop' | 'cycle';
 
@@ -20,6 +21,7 @@ export interface KolamArtAttributes {
   grid?: KolamGrid;
   thickness?: number | string;
   symmetry?: KolamSymmetry;
+  pattern?: KolamPattern;
   density?: number | string;
   'single-line'?: boolean | '';
   mirrors?: string;
@@ -43,7 +45,7 @@ const DEFAULTS = {
 const DRAWS: readonly KolamDraw[] = ['none', 'enter', 'hand', 'loop', 'cycle'];
 const ATTRS = [
   'seed', 'cols', 'rows', 'symmetry', 'density', 'draw', 'no-dots', 'weight', 'progress', 'delay', 'duration', 'period', 'label',
-  'grid', 'thickness', 'single-line', 'mirrors', 'line', 'palette', 'fill',
+  'grid', 'thickness', 'single-line', 'mirrors', 'line', 'palette', 'fill', 'pattern',
 ];
 /** Property names: the attributes in camelCase. */
 const PROPS = ATTRS.map((a) => a.replace(/-(\w)/g, (_, c: string) => c.toUpperCase()));
@@ -65,7 +67,7 @@ function cached<T extends Kolam | null>(key: string, make: () => T): Kolam | T {
 }
 
 function design(o: KolamOptions): Kolam {
-  return cached(`${o.cols}x${o.rows}|${o.grid}|${o.thickness}|${o.symmetry}|${o.density}|${o.singleLine}|${o.line}|${o.seed}`, () => generateKolam(o));
+  return cached(`${o.cols}x${o.rows}|${o.grid}|${o.thickness}|${o.symmetry}|${o.pattern}|${o.density}|${o.singleLine}|${o.line}|${o.seed}`, () => generateKolam(o));
 }
 
 /** The design a `mirrors` code spells out, or null when there is none or it is not valid. */
@@ -110,6 +112,10 @@ export class KolamArt extends Base {
   get grid(): KolamGrid { return oneOf(this.getAttribute('grid'), GRIDS, DEFAULTS.grid); }
   set grid(v: KolamGrid) { this.setAttribute('grid', v); }
 
+  /** How the mirrors are laid out. */
+  get pattern(): KolamPattern { return oneOf(this.getAttribute('pattern'), PATTERNS, 'scatter'); }
+  set pattern(v: KolamPattern) { this.setAttribute('pattern', v); }
+
   /** Rings of dots in a `frame` grid. */
   get thickness(): number { return num(this.getAttribute('thickness'), 1); }
   set thickness(v: number) { this.setAttribute('thickness', String(v)); }
@@ -128,7 +134,7 @@ export class KolamArt extends Base {
   get singleLine(): boolean { return this.hasAttribute('single-line'); }
   set singleLine(v: boolean) { this.toggleAttribute('single-line', !!v); }
 
-  /** A `kolamCode`. When valid it decides the whole design, and seed, cols, rows, grid, symmetry and density are not used. */
+  /** A `kolamCode`. When valid it decides the whole design, and seed, cols, rows, grid, symmetry, pattern and density are not used. */
   get mirrors(): string | null { return this.getAttribute('mirrors'); }
   set mirrors(v: string | null) { this.#text('mirrors', v); }
 
@@ -259,7 +265,7 @@ export class KolamArt extends Base {
     const singleLine = this.singleLine;
     const line = this.line;
     const k = coded(this.mirrors, singleLine, line)
-      ?? design({ cols, rows, seed, symmetry: this.symmetry, density, grid: this.grid, thickness: this.thickness, singleLine, line });
+      ?? design({ cols, rows, seed, symmetry: this.symmetry, density, grid: this.grid, thickness: this.thickness, pattern: this.pattern, singleLine, line });
     this.#described = describeKolam(k);
     if (this.label === 'auto') this.#syncAria();
     svg.setAttribute('class', mode === 'enter' ? 'kolam-draw' : mode === 'hand' ? 'kolam-hand' : mode === 'loop' ? 'kolam-loop' : this.#cycling() ? 'kolam-cycle' : '');
@@ -270,6 +276,7 @@ export class KolamArt extends Base {
     const progress = Math.min(1, Math.max(0, this.progress));
     const palette = colours(this.palette);
     const lines = paint(svg, k, { weight, progress, palette, noDots: this.noDots, fill: colours(this.fill) });
+    if (mode !== 'none' && progress === 1 && !this.#reduced()) bakeChalk(svg, k, lines, weight);
     if (mode === 'hand' && progress === 1 && !this.#reduced()) {
       // The pullis are set out first, as in `enter`.
       this.#stopHand = drawByHand(svg, k, lines, weight, Math.max(0, this.delay) + 420, this.duration, palette);

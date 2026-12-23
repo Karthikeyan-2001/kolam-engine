@@ -1,0 +1,38 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`turning symmetry and patterns > what the new seeds draw is locked 1`] = `
+[
+  "7x7s-MBIDC4HQwEgM",
+  "7x7f1-MDwM",
+  "7x7c-KDswCQDNwU",
+  "7x7p-KKEAkAhRQ",
+  "7x7a-AqSGElQA",
+  "7x7h-G_AAIgAMM",
+  "7x7g-UQUVFoqKCK",
+  "7x7t-YADIIQE",
+  "7x7-AbQnMwCQDM5C2A",
+  "7x7-eRWlIQAACEpaie",
+  "7x7-egvAEgDxSHGYAh",
+  "7x7-biBYYBJkgGGgR2",
+  "7x7-LkICli6XRpQEJ0",
+  "7x7-fgMIhm-EAWJE5A",
+  "7x7-AbQlMwAADMpC2A",
+  "7x7-AAQgIQEICEBCAA",
+  "7x7-AAQgIQAAAAAA2A",
+  "7x7-ADQAIAAAAEACwA",
+  "7x7-ADAgAQAACABAwA",
+  "7x7-ADAgAQAABIAAmA",
+  "7x7-eKASYYKUGGSAUe",
+  "7x7-eqgCEkUKJIQBVe",
+  "7x7-eqgCEkQEGEAYIA",
+  "7x7-ZoCBUUIEKKgQFm",
+  "7x7-ZICTIIQCEEyQEm",
+  "7x7-ZICTIIQJQCLaZJ",
+  "7x7-AVZqgAGYABVmqA",
+  "7x7-A1pSc6oFXOSlrA",
+  "7x7-A1pSc6udXO6Bdz",
+  "7x7-H2IztKGYUtzEb4",
+  "7x7-HyoRdwAADuiFT4",
+  "7x7-HyoRdwAdXiwNa4",
+]
+`;

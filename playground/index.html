@@ -4,119 +4,162 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>kolam-engine playground</title>
-  <meta name="description" content="Change every setting of the kolam-art element and watch the kolam redraw." />
+  <meta name="description" content="Watch a kolam being drawn. Shuffle for another, change every setting, then copy the code or download the drawing." />
+  <meta name="theme-color" content="#1b2322" />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%231b2322'/%3E%3Ccircle cx='16' cy='16' r='9' fill='none' stroke='%23fff6ea' stroke-width='3'/%3E%3Ccircle cx='16' cy='16' r='2.6' fill='%23f0b64a'/%3E%3C/svg%3E" />
   <link rel="stylesheet" href="./style.css" />
 </head>
 <body>
   <header class="top">
-    <h1>kolam-engine</h1>
-    <p>A seeded pulli kolam you can drop in with one tag. Change anything and the kolam redraws.</p>
+    <a class="brand" href="./"><span lang="ta">கோலம்</span> kolam-engine</a>
     <nav aria-label="Project links">
+      <a href="#use">Use it</a>
       <a href="https://github.com/Karthikeyan-2001/kolam-engine">GitHub</a>
       <a href="https://www.npmjs.com/package/kolam-engine">npm</a>
     </nav>
   </header>
 
-  <main class="layout">
-    <section class="stage" aria-label="Preview">
-      <div class="canvas" id="canvas">
-        <div class="board" id="board">
-          <kolam-art id="art" seed="kolam"></kolam-art>
-          <svg id="overlay" class="overlay" role="group" aria-label="Mirrors. Arrow keys move, Space or Enter flips." hidden></svg>
-        </div>
+  <main>
+    <section class="studio" id="studio" aria-label="Playground">
+      <div class="stage">
         <div id="tile" class="tile" role="img" aria-label="Seamless kolam tile background" hidden></div>
-      </div>
-      <p class="facts" id="facts"></p>
-      <div class="editor" role="group" aria-label="Mirror editor">
-        <button type="button" id="edit" aria-pressed="false">Edit mirrors</button>
-        <button type="button" id="join" hidden>Join into one line</button>
-        <button type="button" id="clear" hidden>Clear mirrors</button>
-        <button type="button" id="undo" disabled>Undo</button>
-      </div>
-      <p class="hint" id="hint" hidden>Click between two pullis to turn the line back there, or let it cross. Edits repeat across the kolam to match the Symmetry setting; choose none to flip one at a time.</p>
-      <div class="presets" role="group" aria-label="Presets">
-        <button type="button" data-preset="medallion">Medallion</button>
-        <button type="button" data-preset="diamond">Diamond</button>
-        <button type="button" data-preset="rangoli">Rangoli</button>
-        <button type="button" data-preset="staggered">Staggered</button>
-        <button type="button" data-preset="chalk">Chalk</button>
-        <button type="button" data-preset="ring">Ring</button>
-        <button type="button" data-preset="divider">Divider</button>
-        <button type="button" data-preset="loader">Loader</button>
-        <button type="button" data-preset="tile">Tile</button>
-      </div>
-      <div class="snippet">
-        <label for="tag">Copy this into your page</label>
-        <textarea id="tag" readonly rows="3"></textarea>
-        <div class="actions">
-          <button type="button" id="copy">Copy tag</button>
-          <span class="pair">
-            <select id="format" aria-label="Download as">
-              <option value="svg">SVG</option><option value="png">PNG</option><option value="sheet">Practice sheet</option><option value="plot">Plotter SVG</option>
-            </select>
-            <button type="button" id="download">Download</button>
-          </span>
-          <span id="status" role="status" aria-live="polite"></span>
+        <div class="canvas" id="canvas">
+          <div class="board" id="board">
+            <kolam-art id="art" seed="kolam"></kolam-art>
+            <svg id="overlay" class="overlay" role="group" aria-label="Mirrors. Arrow keys move, Space or Enter flips." hidden></svg>
+          </div>
         </div>
+        <div class="dock">
+          <h1>Kolams, drawn by code</h1>
+          <p class="facts" id="facts"></p>
+          <div class="tools" role="group" aria-label="Drawing tools">
+            <button type="button" id="shuffle" class="solid">Shuffle</button>
+            <button type="button" id="surprise" title="A random shape, size, pattern and line">Surprise me</button>
+            <button type="button" id="replay">Draw again</button>
+            <button type="button" id="edit" aria-pressed="false">Edit mirrors</button>
+            <button type="button" id="join" hidden>Join into one line</button>
+            <button type="button" id="clear" hidden>Clear mirrors</button>
+            <button type="button" id="undo" disabled>Undo</button>
+            <button type="button" id="share">Copy link</button>
+          </div>
+          <p class="hint" id="hint" hidden>Click between two dots to turn the line back there, or let it cross. Edits repeat to match the Symmetry setting. Choose none to flip one at a time.</p>
+        </div>
+      </div>
+
+      <div class="presets" id="presets" role="group" aria-label="Designs to start from"></div>
+
+      <form class="panel" id="panel" aria-label="Kolam settings" autocomplete="off">
+        <fieldset>
+          <legend>Floor</legend>
+          <div class="floors" id="floors"></div>
+        </fieldset>
+        <fieldset>
+          <legend>Shape</legend>
+          <div class="field wide">
+            <label for="seed">Seed</label>
+            <input id="seed" type="text" spellcheck="false" maxlength="200" aria-describedby="seed-help" />
+            <small id="seed-help">Any text. The same text and settings always draw the same kolam. Small grids repeat often; larger ones, or less symmetry, rarely do.</small>
+          </div>
+          <div class="field wide">
+            <span class="cap" id="grid-cap">Dot grid</span>
+            <div class="seg shapes" data-for="grid" role="radiogroup" aria-labelledby="grid-cap"></div>
+          </div>
+          <div class="field"><label for="cols">Columns</label><input id="cols" type="number" min="1" max="40" step="1" /></div>
+          <div class="field"><label for="rows">Rows</label><input id="rows" type="number" min="1" max="40" step="1" placeholder="same" /></div>
+          <div class="field wide" id="thickness-field" hidden><label for="thickness">Frame rings</label><input id="thickness" type="number" min="1" max="20" step="1" /></div>
+          <div class="field wide">
+            <label for="symmetry">Symmetry</label>
+            <select id="symmetry"><option value="d4">Square, all eight ways (d4)</option><option value="d2">Left/right and up/down (d2)</option><option value="d1">Left/right only (d1)</option><option value="r4">Pinwheel, quarter turns (r4)</option><option value="r2">Half turn (r2)</option><option value="none">None</option></select>
+          </div>
+          <div class="field wide">
+            <span class="cap" id="pattern-cap">Pattern</span>
+            <div class="seg" data-for="pattern" role="radiogroup" aria-labelledby="pattern-cap"></div>
+          </div>
+          <div class="field wide"><label for="density">Density <output id="density-out"></output></label><input id="density" type="range" min="0" max="1" step="0.01" /></div>
+          <div class="field check"><input id="singleLine" type="checkbox" /><label for="singleLine">One unbroken line</label></div>
+        </fieldset>
+        <fieldset>
+          <legend>Line</legend>
+          <div class="field wide">
+            <span class="cap" id="line-cap">Style</span>
+            <div class="seg" data-for="line" role="radiogroup" aria-labelledby="line-cap"></div>
+          </div>
+          <div class="field wide"><label for="weight">Weight <output id="weight-out"></output></label><input id="weight" type="range" min="0.5" max="8" step="0.1" /></div>
+          <div class="field check"><input id="noDots" type="checkbox" /><label for="noDots">Hide the dots</label></div>
+        </fieldset>
+        <fieldset>
+          <legend>Motion</legend>
+          <div class="field wide">
+            <span class="cap" id="draw-cap">Draw</span>
+            <div class="seg" data-for="draw" role="radiogroup" aria-labelledby="draw-cap"></div>
+          </div>
+          <div class="field"><label for="duration">Duration (ms)</label><input id="duration" type="number" min="100" step="100" placeholder="2400" /></div>
+          <div class="field"><label for="delay">Delay (ms)</label><input id="delay" type="number" min="0" step="50" /></div>
+          <div class="field wide" id="period-field"><label for="period">Time per design (ms)</label><input id="period" type="number" min="1000" step="500" /></div>
+          <div class="field wide"><label for="progress">Progress <output id="progress-out"></output></label><input id="progress" type="range" min="0" max="1" step="0.01" /></div>
+        </fieldset>
+        <fieldset>
+          <legend>Colours</legend>
+          <div class="inks">
+            <div class="field"><label for="color">Line</label><input id="color" type="color" /></div>
+            <div class="field"><label for="dot">Dots</label><input id="dot" type="color" /></div>
+            <div class="field"><label for="bg">Floor</label><input id="bg" type="color" /></div>
+          </div>
+          <div class="field wide"><label for="palette">A colour for each loop</label><input id="palette" type="text" spellcheck="false" placeholder="#7a2e1f, #c8501a, teal" /></div>
+          <div class="field wide"><label for="fill">Fill colours</label><input id="fill" type="text" spellcheck="false" placeholder="#f7d9a0, #f1b7a0" /></div>
+        </fieldset>
+        <fieldset>
+          <legend>Design code</legend>
+          <div class="field wide">
+            <input id="code" type="text" spellcheck="false" aria-label="Design code" aria-describedby="code-help" />
+            <small id="code-help">This exact design as text. Paste another code to load it.</small>
+          </div>
+          <div class="field wide"><button type="button" id="reset">Reset all</button></div>
+        </fieldset>
+      </form>
+    </section>
+
+    <section class="use" id="use" aria-labelledby="use-title">
+      <h2 id="use-title">Take it with you</h2>
+      <p class="lead">The code follows the kolam above.</p>
+      <div class="code">
+        <div class="tabs" id="tabs" role="tablist" aria-label="Code for"></div>
+        <div role="tabpanel" id="tabpanel" aria-labelledby="tab-html">
+          <textarea id="tag" readonly rows="9" spellcheck="false" aria-label="Code to copy"></textarea>
+        </div>
+        <div class="under">
+          <button type="button" id="copy" class="solid">Copy code</button>
+          <code id="install">npm install kolam-engine</code>
+        </div>
+      </div>
+      <div class="files" role="group" aria-label="Download the kolam">
+        <button type="button" data-format="svg"><b>SVG</b><span>Sharp at any size</span></button>
+        <button type="button" data-format="png"><b>PNG</b><span>2048 pixels, with the floor</span></button>
+        <button type="button" data-format="sheet"><b>Practice sheet</b><span>Dots to print and trace</span></button>
+        <button type="button" data-format="plot"><b>Plotter file</b><span>Real millimetres, one path per loop</span></button>
       </div>
     </section>
 
-    <form class="panel" id="panel" aria-label="Kolam settings" autocomplete="off">
-      <div class="field wide">
-        <label for="seed">Seed</label>
-        <div class="row">
-          <input id="seed" type="text" spellcheck="false" />
-          <button type="button" id="shuffle" title="New random seed">Shuffle</button>
-        </div>
-      </div>
-      <div class="field"><label for="cols">Columns</label><input id="cols" type="number" min="1" max="40" step="1" /></div>
-      <div class="field"><label for="rows">Rows</label><input id="rows" type="number" min="1" max="40" step="1" placeholder="same as columns" /></div>
-      <div class="field">
-        <label for="grid">Dot grid</label>
-        <select id="grid"><option value="square">square</option><option value="diamond">diamond</option><option value="staggered">staggered</option><option value="frame">frame</option></select>
-      </div>
-      <div class="field" id="thickness-field" hidden><label for="thickness">Frame rings</label><input id="thickness" type="number" min="1" max="20" step="1" /></div>
-      <div class="field">
-        <label for="symmetry">Symmetry</label>
-        <select id="symmetry"><option value="d4">d4 (square)</option><option value="d2">d2 (both ways)</option><option value="d1">d1 (left/right)</option><option value="none">none</option></select>
-      </div>
-      <div class="field">
-        <label for="draw">Draw</label>
-        <select id="draw"><option value="none">none</option><option value="enter">enter</option><option value="hand">hand</option><option value="loop">loop</option><option value="cycle">cycle</option></select>
-      </div>
-      <div class="field wide"><label for="density">Density <output id="density-out"></output></label><input id="density" type="range" min="0" max="1" step="0.01" /></div>
-      <div class="field check"><input id="singleLine" type="checkbox" /><label for="singleLine">One unbroken line (single-line)</label></div>
-      <div class="field">
-        <label for="line">Line style</label>
-        <select id="line"><option value="round">round</option><option value="pointed">pointed</option><option value="double">double</option><option value="chalk">chalk</option></select>
-      </div>
-      <div class="field wide"><label for="weight">Line weight <output id="weight-out"></output></label><input id="weight" type="range" min="0.5" max="8" step="0.1" /></div>
-      <div class="field wide"><label for="progress">Progress <output id="progress-out"></output></label><input id="progress" type="range" min="0" max="1" step="0.01" /></div>
-      <div class="field"><label for="delay">Delay (ms)</label><input id="delay" type="number" min="0" step="50" /></div>
-      <div class="field"><label for="duration">Duration (ms)</label><input id="duration" type="number" min="100" step="100" placeholder="2400" /></div>
-      <div class="field"><label for="period">Cycle period (ms)</label><input id="period" type="number" min="1000" step="500" /></div>
-      <div class="field check"><input id="noDots" type="checkbox" /><label for="noDots">Hide the pullis (no-dots)</label></div>
-      <div class="field"><label for="color">Line colour</label><input id="color" type="color" /></div>
-      <div class="field"><label for="dot">Pulli colour</label><input id="dot" type="color" /></div>
-      <div class="field wide"><label for="palette">Loop colours</label><input id="palette" type="text" spellcheck="false" placeholder="#7a2e1f, #c8501a, teal" /></div>
-      <div class="field wide"><label for="fill">Fill colours</label><input id="fill" type="text" spellcheck="false" placeholder="#f7d9a0, #f1b7a0" /></div>
-      <div class="field"><label for="bg">Background</label><input id="bg" type="color" /></div>
-      <div class="field wide">
-        <label for="code">Design code</label>
-        <input id="code" type="text" spellcheck="false" aria-describedby="code-help" />
-        <small id="code-help">This exact design as text. Paste another code to load it.</small>
-      </div>
-      <div class="field"><button type="button" id="reset">Reset all</button></div>
-    </form>
+    <section class="names" aria-labelledby="names-title">
+      <h2 id="names-title">A few settings go a long way</h2>
+      <p class="lead">Change the dot grid, the line and the symmetry, and the same engine draws all of these. Pick one to open it above.</p>
+      <div class="wall" id="wall"></div>
+    </section>
+
     <section class="framed" aria-label="Frame demo">
-      <kolam-frame id="frame" thickness="1" single-line>
-        <h2>Frame anything</h2>
-        <p>This border is a kolam too, woven to fit whatever is inside it. Resize the window and it is woven again.</p>
-        <code>&lt;kolam-frame seed="…"&gt; your content &lt;/kolam-frame&gt;</code>
+      <kolam-frame id="frame" thickness="1" single-line draw="enter">
+        <div class="words" id="words" role="textbox" aria-multiline="true" aria-label="Text inside the frame" spellcheck="false">Frame anything. Click here and type: the border is woven again to fit.</div>
       </kolam-frame>
+      <p><code>&lt;kolam-frame seed="…"&gt; your content &lt;/kolam-frame&gt;</code></p>
     </section>
   </main>
 
+  <footer>
+    <p>Kolams are drawn at the doorstep in Tamil homes, with rice flour, around a grid of dots. This engine draws them with mirror curves: the line runs straight until a mirror between two dots turns it back.</p>
+    <p><a href="https://github.com/Karthikeyan-2001/kolam-engine#readme">Read the documentation</a></p>
+  </footer>
+
+  <div id="status" class="toast" role="status" aria-live="polite"></div>
   <script type="module" src="./main.ts"></script>
 </body>
 </html>

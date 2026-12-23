@@ -7,12 +7,18 @@ const TURN_COST = 1.9;
 /** Pause to lift the pen to the next loop, as a share of the average loop, at most this much. */
 const LIFT = 0.12;
 
-/** Time and distance along one loop, both 0 to 1, at the end of each path segment. */
+/** The hand changes speed over this share of the dot spacing each way, rather than all at once. */
+const EASE = 0.3;
+/** Steps per dot spacing, about. */
+const FINE = 16;
+
+/** Time and distance along one loop, both 0 to 1, at even steps of distance. */
 export interface Pace { time: number[]; way: number[]; cost: number }
 
-export function paceOf(d: string): Pace {
-  const time = [0], way = [0];
-  let x = 0, y = 0, t = 0, w = 0;
+export function paceOf(d: string, spacing = 24): Pace {
+  // Where each segment ends, and how hard it is for the hand.
+  const ends: number[] = [], effort: number[] = [];
+  let x = 0, y = 0, total = 0;
   for (const [, cmd, args] of d.matchAll(/([MLC])([^MLCZ]+)/g)) {
     const n = args.trim().split(/\s+/).map(Number);
     const [ex, ey] = n.slice(-2);
@@ -29,14 +35,32 @@ export function paceOf(d: string): Pace {
           px = qx; py = qy;
         }
       }
-      w += len;
-      t += len * (cmd === 'C' ? TURN_COST : 1);
-      way.push(w);
-      time.push(t);
+      total += len;
+      ends.push(total);
+      effort.push(cmd === 'C' ? TURN_COST : 1);
     }
     x = ex; y = ey;
   }
-  return { time: time.map((v) => v / (t || 1)), way: way.map((v) => v / (w || 1)), cost: t };
+  if (!total) return { time: [0], way: [0], cost: 0 };
+
+  const steps = Math.max(1, Math.ceil((total / spacing) * FINE));
+  const raw: number[] = [];
+  for (let i = 0, seg = 0; i < steps; i++) {
+    while (seg < ends.length - 1 && ends[seg] < ((i + 0.5) / steps) * total) seg++;
+    raw.push(effort[seg]);
+  }
+  // Average the effort over the stretch around each step; a loop is closed, so it carries on across the start.
+  const reach = Math.min(Math.round(EASE * FINE), (steps - 1) >> 1);
+  const time = [0], way = [0];
+  let t = 0;
+  for (let i = 0; i < steps; i++) {
+    let sum = 0;
+    for (let j = -reach; j <= reach; j++) sum += raw[(i + j + steps) % steps];
+    t += sum / (2 * reach + 1);
+    time.push(t);
+    way.push((i + 1) / steps);
+  }
+  return { time: time.map((v) => v / t), way, cost: (t * total) / steps };
 }
 
 /** How far along the loop the pen is at a moment (both 0 to 1). */
@@ -50,7 +74,7 @@ export function wayAt({ time, way }: Pace, t: number): number {
 
 /** Start drawing; returns a function that stops it. The lines are complete as soon as it ends. */
 export function drawByHand(svg: SVGSVGElement, k: Kolam, lines: SVGPathElement[][], weight: number, delay: number, duration: number, palette: string[]): () => void {
-  const paces = k.loops.map(paceOf);
+  const paces = k.loops.map((d) => paceOf(d, k.spacing));
   const lift = (LIFT * paces.reduce((s, p) => s + p.cost, 0)) / (paces.length || 1);
   const whole = paces.reduce((s, p) => s + p.cost, 0) + lift * Math.max(0, paces.length - 1);
   if (typeof requestAnimationFrame !== 'function' || !whole || !(duration > 0)) return () => {};
@@ -58,6 +82,7 @@ export function drawByHand(svg: SVGSVGElement, k: Kolam, lines: SVGPathElement[]
   nib.style.opacity = '0';
   // The pen follows the middle of a double line, which is never painted itself.
   const guides = k.loops.map((d) => make('path', '', { d }));
+  const lengths = guides.map((p) => p.getTotalLength?.() ?? 0);
   const show = (i: number, way: number): void => {
     for (const p of lines[i]) {
       p.style.strokeDasharray = way >= 1 ? '' : `${DASH} ${DASH}`;
@@ -86,7 +111,7 @@ export function drawByHand(svg: SVGSVGElement, k: Kolam, lines: SVGPathElement[]
     show(i, way);
     const guide = guides[i];
     if (typeof guide.getPointAtLength === 'function') {
-      const p = guide.getPointAtLength(way * guide.getTotalLength());
+      const p = guide.getPointAtLength(way * lengths[i]);
       nib.setAttribute('cx', String(p.x));
       nib.setAttribute('cy', String(p.y));
       if (palette.length) nib.style.setProperty('fill', `var(--kolam-nib, ${palette[i % palette.length]})`);

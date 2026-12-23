@@ -58,7 +58,7 @@ describe('overlay', () => {
   });
 
   it('works on every grid: marks sit between two pullis and all are reachable with the arrow keys', () => {
-    for (const grid of ['square', 'diamond', 'staggered', 'frame'] as const) {
+    for (const grid of ['square', 'diamond', 'staggered', 'frame', 'circle', 'cross', 'star', 'heart', 'hexagon', 'triangle'] as const) {
       const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg') as SVGSVGElement;
       document.body.append(svg);
       const k = generateKolam({ cols: 4, rows: 5, seed: 1, grid });

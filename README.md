@@ -28,15 +28,16 @@ Each attribute is also a property of the same name (`noDots` for `no-dots`, `sin
 
 | Attribute | Default | Meaning |
 |---|---|---|
-| `seed` | `""` | Any string. The same seed always draws the same kolam |
+| `seed` | `""` | Any string. The same seed always draws the same kolam, but different seeds can too (see [How different are they?](#how-different-are-they)) |
 | `cols` | `5` | Dot grid columns |
 | `rows` | same as `cols` | Dot grid rows |
-| `grid` | `square` | `square`, `diamond`, `staggered` or `frame` (see [Grids](#grids)) |
+| `grid` | `square` | `square`, `diamond`, `staggered`, `frame`, `circle`, `cross`, `star`, `heart`, `hexagon` or `triangle` (see [Grids](#grids)) |
 | `thickness` | `1` | Rings of dots in a `frame` grid |
-| `symmetry` | `d4` | `d4` (all four sides), `d2` (left/right and top/bottom), `d1` (left/right) or `none`. One the grid cannot have falls back to the next |
+| `symmetry` | `d4` | `d4` (all four sides), `d2` (left/right and top/bottom), `d1` (left/right), `r4` and `r2` (a pinwheel: the same after a quarter or half turn) or `none`. One the grid cannot have falls back to a lower one |
+| `pattern` | `scatter` | How the mirrors are laid out: `scatter`, `rings`, `diamonds` or `lattice` (see [Patterns](#patterns)) |
 | `density` | `0.35` | Share of mirrors, 0 to 1 |
 | `single-line` | absent | Present: always one unbroken line (see [One unbroken line](#one-unbroken-line)) |
-| `mirrors` | absent | A [design code](#your-own-designs). It decides the whole design, so `seed`, `cols`, `rows`, `grid`, `thickness`, `symmetry` and `density` are not used |
+| `mirrors` | absent | A [design code](#your-own-designs). It decides the whole design, so `seed`, `cols`, `rows`, `grid`, `thickness`, `symmetry`, `pattern` and `density` are not used |
 | `line` | `round` | `round`, `pointed`, `double` or `chalk` (see [Line styles](#line-styles)) |
 | `palette` | absent | Line colours separated by commas, one per loop in turn: `palette="#7a2e1f, teal"` |
 | `fill` | absent | Colours for the areas round the pullis, one per ring from the centre in turn |
@@ -49,7 +50,7 @@ Each attribute is also a property of the same name (`noDots` for `no-dots`, `sin
 | `period` | `14000` | Milliseconds for one cycling design, start to finish. Values below 100 act as 100 |
 | `label` | absent | Non-empty: the element is `role="img"` with this `aria-label`. `auto` writes one, like "Kolam, 7 by 7 dots, drawn in one unbroken line, mirrored left to right and top to bottom". Absent or empty: `aria-hidden="true"` |
 
-Bad values never throw. Text that is not a number, and unknown `grid`, `symmetry`, `line` or `draw` values, fall back to the default. Colours the browser does not know are left out. A `mirrors` code that is not valid is ignored, and the seed draws instead. `cols`, `rows` and `density` are clamped by the core (`cols` and `rows` at least 1 and rounded down, `density` 0 to 1); the element clamps `progress` to 0 to 1 and `period` to at least 100. Other numbers (`weight`, `delay`, `duration`) are used as given.
+Bad values never throw. Text that is not a number, and unknown `grid`, `symmetry`, `pattern`, `line` or `draw` values, fall back to the default. Colours the browser does not know are left out. A `mirrors` code that is not valid is ignored, and the seed draws instead. `cols`, `rows` and `density` are clamped by the core (`cols` and `rows` at least 1 and rounded down, `density` 0 to 1); the element clamps `progress` to 0 to 1 and `period` to at least 100. Other numbers (`weight`, `delay`, `duration`) are used as given.
 
 ### Drawing modes
 
@@ -108,7 +109,7 @@ It takes `seed`, `density`, `single-line`, `line`, `palette`, `fill`, `weight`, 
 |---|---|---|
 | `size` | `24` | Distance between dots in CSS pixels, adjusted a little so whole dots fit |
 | `thickness` | `1` | Rings of dots, 1 to 8 |
-| `symmetry` | `d2` | `d4`, `d2`, `d1` or `none` |
+| `symmetry` | `d2` | `d4`, `d2`, `d1`, `r4`, `r2` or `none` |
 | `draw` | `none` | `none` or `enter` |
 
 `--kolam` and `--kolam-dot` colour it, and `--kolam-frame-gap` (default `12px`) sets the space between border and content. The border is hidden from assistive technology and never takes clicks.
@@ -147,10 +148,26 @@ element.innerHTML = kolamSvg(kolam, 'currentColor', 1.6, 2);
 - `diamond`: only the dots of the diamond inside it, 1-3-5-3-1 for 5 × 5, 2-4-6-6-4-2 for 6 × 6.
 - `staggered`: every second row is shifted by half a dot and has one dot fewer, 5-4-5-4-5 for 5 × 5. It has no `d4`, and `d2` needs an odd number of rows. With fewer than 2 columns or rows it is a plain grid.
 - `frame`: only the outer `thickness` rings, leaving the middle open.
+- `circle`, `cross`, `star` and `heart`: that shape cut out of `cols` × `rows`. They show best from 7 columns; a heart needs at least 5 × 4.
+- `hexagon`: shifted rows that grow to `cols` dots and shrink again, 3-4-5-4-3 for 5 × 5. At most `2 × cols - 1` rows; an odd number keeps `d2`.
+- `triangle`: shifted rows that grow to `cols` dots, 1-2-3-4-5 for 5 × 5. At most `cols` rows.
+
+A heart or triangle has a top and a bottom, so its highest symmetry is `d1`.
+
+### Patterns
+
+`pattern` decides how the mirrors, which turn the line back, are laid out:
+
+- `scatter`: anywhere the symmetry allows, then nudged towards fewer loops.
+- `rings`: walls on squares round the centre, so the kolam nests like picture frames.
+- `diamonds`: walls on diamonds round the centre.
+- `lattice`: a small motif that repeats across the kolam.
+
+`density` sets how close the walls stand, or how much of the motif is mirrors. Every grid, symmetry and pattern can be combined.
 
 ### Line styles
 
-`line` changes how the design is drawn, never the design itself: `round`, `pointed` (turns come to a tip), `double` (two parallel lines) or `chalk` (a rough, powdery line made with an SVG filter). Draw `kolam.strands` rather than `kolam.loops` to get the style: a double line has two strands per loop. Seamless (`wrap`) kolams draw `chalk` as `round`.
+`line` changes how the design is drawn, never the design itself: `round`, `pointed` (turns come to a tip), `double` (two parallel lines) or `chalk` (a rough, powdery line made with an SVG filter; the elements paint it once and reuse it when animated, so it moves as smoothly as the others). Draw `kolam.strands` rather than `kolam.loops` to get the style: a double line has two strands per loop. Seamless (`wrap`) kolams draw `chalk` as `round`.
 
 ```ts
 const kolam = generateKolam({ cols: 9, rows: 9, seed: 'Pongal', symmetry: 'd4', grid: 'diamond', line: 'double' });
@@ -207,8 +224,9 @@ const same = kolamFromCode(code);   // the same kolam, or null if the text is no
 |---|---|---|
 | `cols`, `rows` | required | Size of the dot grid |
 | `seed` | required | String or number |
-| `symmetry` | `'d2'` | `'d4'` (only when `cols` equals `rows`, else `d2`), `'d2'`, `'d1'` (left/right only) or `'none'` |
-| `grid` | `'square'` | `'square'`, `'diamond'`, `'staggered'` or `'frame'`. Ignored with `wrap` |
+| `symmetry` | `'d2'` | `'d4'` (only when `cols` equals `rows`, else `d2`), `'d2'`, `'d1'` (left/right only), `'r4'` (quarter turns; `cols` equal to `rows`, else `r2`), `'r2'` (half turn) or `'none'` |
+| `pattern` | `'scatter'` | `'scatter'`, `'rings'`, `'diamonds'` or `'lattice'`. Ignored with `wrap` |
+| `grid` | `'square'` | Any of the [grids](#grids), such as `'diamond'`, `'heart'` or `'hexagon'`. Ignored with `wrap` |
 | `thickness` | `1` | Rings of dots in a frame |
 | `line` | `'round'` | `'round'`, `'pointed'`, `'double'` or `'chalk'` |
 | `singleLine` | `false` | Always end with one closed line (with `wrap`, one loop per tile) |
@@ -216,6 +234,25 @@ const same = kolamFromCode(code);   // the same kolam, or null if the text is no
 | `wrap` | `false` | Tile seamlessly |
 | `spacing` | `24` | Distance between dots in output units |
 | `passes` | `4` (`0` when wrapping) | How hard to search for a single line |
+
+## How different are they?
+
+A seed picks one design out of those the grid and symmetry allow, so two seeds can draw the same kolam. Small, fully symmetric grids allow few. Measured over 10,000 seeds at the default density:
+
+| Grid | Symmetry | Different designs | Two seeds match |
+|---|---|---|---|
+| 5×5 (the default) | `d4` | 21 | 1 in 5 |
+| 7×7 | `d4` | 481 | 1 in 80 |
+| 9×9 | `d4` | 5,220 | 1 in 2,700 |
+| 11×11 | `d4` | 9,817 | 1 in 260,000 |
+| 7×7 | `d2` | 8,887 | 1 in 41,000 |
+| 9×9 | `d2` | 10,000 | none seen |
+| 5×5 | `r4` | 141 | 1 in 85 |
+| 7×7 | `r4` | 8,839 | 1 in 38,000 |
+| 9×9 | `r4` | 10,000 | none seen |
+| 5×5 | `none` | 10,000 | none seen |
+
+To give each person or item its own kolam, use `symmetry="d2"` or `"r4"` with 9 or more columns, or `symmetry="none"`. It is still a picture, not an identifier: nothing guarantees that two never match.
 
 ## Versioning
 

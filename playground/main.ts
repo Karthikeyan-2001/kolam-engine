@@ -3,23 +3,29 @@ import '../src/frame';
 import { colours } from '../src/paint';
 import { generateKolam, kolamCode, kolamFromCode, kolamPlot, kolamSheet, kolamSvg, kolamTile, type Kolam } from '../src/index';
 import { MirrorOverlay, clearMirrors, flipMirror } from './editor';
-import { DEFAULT_STATE, PRESETS, clampField, patchFromCode, queryFromState, stateFromQuery, tagFor, type PlaygroundState } from './state';
+import { DEFAULT_STATE, FLOORS, PRESETS, SHOWCASE, clampField, patchFromCode, queryFromState, snippetFor, stateFromQuery, type PlaygroundState, type SnippetKind } from './state';
 
 const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
 const art = $('art');
 const frame = document.querySelector('kolam-frame')!;
-const canvas = $('canvas');
+const root = document.documentElement;
 const tile = $('tile');
 const tagBox = $<HTMLTextAreaElement>('tag');
 const statusEl = $('status');
 
-let state: PlaygroundState = stateFromQuery(location.search.slice(1));
+let state: PlaygroundState = location.search.length > 1 ? stateFromQuery(location.search.slice(1)) : SHOWCASE;
+let snippet: SnippetKind = 'html';
+/** True while a value is being typed or dragged: the kolam is shown whole, and drawn once the hand rests. */
+let busy = false;
+let restTimer = 0;
+/** The address stays clean until something is changed. */
+let touched = false;
 let tileMode = false;
 let activePreset: string | null = null;
 let editing = false;
 
 /** What decides the design. Undo restores these and leaves colours and motion alone. */
-const DESIGN_KEYS = ['seed', 'cols', 'rows', 'grid', 'thickness', 'symmetry', 'density', 'singleLine', 'mirrors'] as const;
+const DESIGN_KEYS = ['seed', 'cols', 'rows', 'grid', 'thickness', 'symmetry', 'pattern', 'density', 'singleLine', 'mirrors'] as const;
 type Design = Pick<PlaygroundState, (typeof DESIGN_KEYS)[number]>;
 const designOf = (s: PlaygroundState): Design => Object.fromEntries(DESIGN_KEYS.map((k) => [k, s[k]])) as unknown as Design;
 /** Designs to go back to: one entry for every change to, or loss of, a hand-edited design. */
@@ -31,9 +37,9 @@ function currentKolam(): Kolam {
   const s = state;
   const key = JSON.stringify([designOf(s), s.line]);
   if (drawn?.key !== key) {
-    const { seed, cols, grid, thickness, symmetry, density, singleLine, line } = s;
+    const { seed, cols, grid, thickness, symmetry, pattern, density, singleLine, line } = s;
     const kolam = (s.mirrors !== null && kolamFromCode(s.mirrors, { line }))
-      || generateKolam({ seed, cols, rows: s.rows ?? cols, grid, thickness, symmetry, density, singleLine, line });
+      || generateKolam({ seed, cols, rows: s.rows ?? cols, grid, thickness, symmetry, pattern, density, singleLine, line });
     drawn = { key, kolam };
   }
   return drawn.kolam;
@@ -44,7 +50,7 @@ function facts(k: Kolam): string {
   if (state.draw === 'cycle' && !editing) return 'A new design every period';
   if (k.cols === 1 && k.rows === 1) return 'A single pulli';
   const lines = k.singleLine ? 'one unbroken line' : `${k.loops.length} separate lines`;
-  const sym = { d4: 'd4 symmetry', d2: 'd2 symmetry', d1: 'left/right symmetry', none: 'no mirror symmetry' }[k.symmetry];
+  const sym = { d4: 'd4 symmetry', d2: 'd2 symmetry', d1: 'left/right symmetry', r4: 'pinwheel symmetry', r2: 'half-turn symmetry', none: 'no symmetry' }[k.symmetry];
   return `${k.cols} × ${k.rows}${k.grid === 'square' ? '' : ` ${k.grid}`}, ${lines}, ${sym}${state.mirrors !== null ? ', hand-edited' : ''}`;
 }
 
@@ -57,10 +63,14 @@ function syncControls(except?: HTMLElement): void {
     if (el !== except && el.value !== v) el.value = v;
   };
   set('seed', state.seed); set('cols', String(state.cols)); set('rows', rowsRaw(state));
-  set('grid', state.grid); set('symmetry', state.symmetry); set('draw', state.draw);
+  set('symmetry', state.symmetry);
+  for (const name of ['grid', 'pattern', 'line', 'draw'] as const) {
+    for (const radio of document.querySelectorAll<HTMLInputElement>(`input[name="${name}"]`)) radio.checked = radio.value === state[name];
+  }
   set('density', String(state.density)); set('weight', String(state.weight)); set('progress', String(state.progress));
-  set('thickness', String(state.thickness)); set('line', state.line); set('palette', state.palette); set('fill', state.fill);
+  set('thickness', String(state.thickness)); set('palette', state.palette); set('fill', state.fill);
   $('thickness-field').hidden = state.grid !== 'frame';
+  $('period-field').hidden = state.draw !== 'cycle';
   $<HTMLInputElement>('duration').placeholder = state.draw === 'hand' ? '9000' : '2400';
   set('delay', String(state.delay)); set('duration', state.duration === null ? '' : String(state.duration)); set('period', String(state.period));
   set('color', state.color); set('dot', state.dot); set('bg', state.bg);
@@ -72,6 +82,17 @@ function syncControls(except?: HTMLElement): void {
   $('weight-out').textContent = state.weight.toFixed(1);
   $('progress-out').textContent = state.progress.toFixed(2);
 }
+
+/** Black or white-ish, whichever reads better on the floor. */
+function toneOf(hex: string): 'light' | 'dark' {
+  const [r, g, b] = [1, 3, 5].map((i) => {
+    const c = parseInt(hex.slice(i, i + 2), 16) / 255;
+    return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.18 ? 'light' : 'dark';
+}
+
+const aspectOf = (k: Kolam): string => String((k.width + 4) / (k.height + 4));
 
 function tileUrl(): string {
   const svg = kolamSvg(kolamTile(state.seed), '#000', 1.6);
@@ -86,12 +107,12 @@ function render(except?: HTMLElement): void {
     else if (art.getAttribute(name) !== v) art.setAttribute(name, v);
   };
   attr('seed', s.seed); attr('cols', String(s.cols)); attr('rows', s.rows === null ? null : String(s.rows));
-  attr('symmetry', s.symmetry); attr('density', String(s.density));
+  attr('symmetry', s.symmetry); attr('pattern', s.pattern); attr('density', String(s.density));
   attr('grid', s.grid); attr('thickness', s.grid === 'frame' ? String(s.thickness) : null); attr('line', s.line);
   attr('palette', s.palette.trim() || null); attr('fill', s.fill.trim() || null);
   attr('single-line', s.singleLine ? '' : null); attr('mirrors', s.mirrors);
   // While editing, the kolam holds still and is complete, so every click shows its result at once.
-  attr('draw', editing ? 'none' : s.draw);
+  attr('draw', editing || busy ? 'none' : s.draw);
   attr('no-dots', s.noDots ? '' : null);
   attr('weight', String(s.weight)); attr('progress', String(editing ? 1 : s.progress));
   attr('delay', String(s.delay)); attr('duration', s.duration === null ? null : String(s.duration)); attr('period', String(s.period));
@@ -106,10 +127,16 @@ function render(except?: HTMLElement): void {
     el.style.setProperty('--kolam', s.color);
     el.style.setProperty('--kolam-dot', s.dot);
   }
-  canvas.style.setProperty('--bg', s.bg);
+  const tone = toneOf(s.bg);
+  root.dataset.tone = tone;
+  root.style.setProperty('--bg', s.bg);
+  root.style.setProperty('--ink', tone === 'light' ? '#120c0a' : '#fffaf4');
+  document.querySelector('meta[name="theme-color"]')!.setAttribute('content', s.bg);
 
   const k = currentKolam();
   $('board').hidden = tileMode;
+  $('board').style.setProperty('--aspect', aspectOf(k));
+  document.querySelector('.stage')!.classList.toggle('tiled', tileMode);
   $('board').style.setProperty('--mark', s.dot);
   overlaySvg.toggleAttribute('hidden', !editing);
   if (editing) overlay.show(k);
@@ -129,13 +156,28 @@ function render(except?: HTMLElement): void {
     tile.style.setProperty('-webkit-mask-size', '132px 132px');
   }
 
-  tagBox.value = tagFor(s);
+  tagBox.value = snippetFor(snippet, s, colours);
   syncControls(except);
+  showThumbs();
+  showWall();
+  for (const b of document.querySelectorAll<HTMLButtonElement>('[data-floor]')) {
+    const f = FLOORS[Number(b.dataset.floor)];
+    b.setAttribute('aria-pressed', String(f.bg === s.bg && f.color === s.color && f.dot === s.dot));
+  }
   for (const b of document.querySelectorAll<HTMLButtonElement>('[data-preset]')) {
     b.setAttribute('aria-pressed', String(b.dataset.preset === activePreset));
   }
-  const q = queryFromState(s);
-  history.replaceState(null, '', q ? `?${q}` : location.pathname);
+  if (touched) history.replaceState(null, '', address() + location.hash);
+}
+
+/** A link to what is on screen. The plain address is the showcase, so the defaults need a query too. */
+const address = (): string => `${location.pathname}?${queryFromState(state) || `seed=${encodeURIComponent(state.seed)}`}`;
+
+/** While a value is changing, show each result whole; draw it when the changes stop. */
+function settle(): void {
+  busy = true;
+  clearTimeout(restTimer);
+  restTimer = window.setTimeout(() => { busy = false; render(document.activeElement as HTMLElement); }, 700);
 }
 
 /** Replace the state, remembering the design first when a hand edit is made, changed or dropped. */
@@ -145,10 +187,11 @@ function setState(next: PlaygroundState): void {
     if (past.length > 200) past.shift();
   }
   state = next;
+  touched = true;
 }
 
 /** Settings that generate a design; changing one replaces a hand-edited kolam (Undo brings it back). */
-const GENERATIVE: readonly string[] = ['seed', 'cols', 'rows', 'grid', 'thickness', 'density', 'singleLine'];
+const GENERATIVE: readonly string[] = ['seed', 'cols', 'rows', 'grid', 'thickness', 'pattern', 'density', 'singleLine'];
 
 function update(patch: Partial<PlaygroundState>, except?: HTMLElement): void {
   const keys = Object.keys(patch);
@@ -159,6 +202,7 @@ function update(patch: Partial<PlaygroundState>, except?: HTMLElement): void {
   setState({ ...state, ...design, ...patch });
   activePreset = null;
   tileMode = false;
+  if (except) settle();
   render(except);
 }
 
@@ -189,8 +233,25 @@ $<HTMLInputElement>('seed').addEventListener('input', (e) => {
   const el = e.currentTarget as HTMLInputElement;
   update({ seed: el.value === '' ? DEFAULT_STATE.seed : el.value }, el);
 });
-for (const key of ['grid', 'symmetry', 'line', 'draw'] as const) {
-  $<HTMLSelectElement>(key).addEventListener('change', (e) => update({ [key]: (e.currentTarget as HTMLSelectElement).value } as Partial<PlaygroundState>));
+$<HTMLSelectElement>('symmetry').addEventListener('change', (e) => update({ symmetry: (e.currentTarget as HTMLSelectElement).value as PlaygroundState['symmetry'] }));
+const CHOICES = { grid: ['square', 'diamond', 'circle', 'star', 'heart', 'cross', 'hexagon', 'triangle', 'staggered', 'frame'], pattern: ['scatter', 'rings', 'diamonds', 'lattice'], line: ['round', 'pointed', 'double', 'chalk'], draw: ['none', 'enter', 'hand', 'loop', 'cycle'] } as const;
+for (const group of document.querySelectorAll<HTMLElement>('.seg')) {
+  const name = group.dataset.for as keyof typeof CHOICES;
+  for (const value of CHOICES[name]) {
+    const label = document.createElement('label');
+    const radio = Object.assign(document.createElement('input'), { type: 'radio', name, value });
+    const text = document.createElement('span');
+    text.textContent = value[0].toUpperCase() + value.slice(1);
+    if (name === 'grid') {
+      // The dots of each shape, as its picture.
+      const { dots, width, height } = generateKolam({ cols: 7, rows: 7, seed: '', grid: value as PlaygroundState['grid'] });
+      const side = Math.max(width, height);
+      text.insertAdjacentHTML('afterbegin', `<svg viewBox="${(width - side) / 2} ${(height - side) / 2} ${side} ${side}" aria-hidden="true">${dots.map((d) => `<circle cx="${d.x}" cy="${d.y}" r="8"/>`).join('')}</svg>`);
+    }
+    radio.addEventListener('change', () => update({ [name]: value } as Partial<PlaygroundState>));
+    label.append(radio, text);
+    group.append(label);
+  }
 }
 for (const key of ['color', 'dot', 'bg'] as const) {
   $<HTMLInputElement>(key).addEventListener('input', (e) => update({ [key]: (e.currentTarget as HTMLInputElement).value }, e.currentTarget as HTMLElement));
@@ -248,37 +309,224 @@ document.addEventListener('keydown', (e) => {
 });
 
 $('shuffle').addEventListener('click', () => {
-  update({ seed: Math.random().toString(36).slice(2, 8) });
+  // Small grids have few designs, so skip seeds that would draw the one on screen again.
+  const seen = tileMode ? '' : kolamCode(currentKolam());
+  for (let i = 0; i < 20; i++) {
+    update({ seed: Math.random().toString(36).slice(2, 8) });
+    if (kolamCode(currentKolam()) !== seen) break;
+  }
+});
+// Something quite different: a new shape, size, symmetry, pattern and line, in the colours on screen.
+$('surprise').addEventListener('click', () => {
+  const one = <T>(from: readonly T[]): T => from[Math.floor(Math.random() * from.length)];
+  const grid = one(CHOICES.grid);
+  const cols = 5 + Math.floor(Math.random() * 7);
+  setState({
+    ...DEFAULT_STATE, color: state.color, dot: state.dot, bg: state.bg,
+    seed: Math.random().toString(36).slice(2, 8), grid, cols, symmetry: one(['d4', 'd4', 'd2', 'r4', 'r4', 'r2']),
+    pattern: one(['scatter', 'scatter', 'rings', 'diamonds', 'lattice']), singleLine: Math.random() < 0.3,
+    line: one(CHOICES.line), weight: 2.6, draw: 'enter',
+  });
+  editing = false;
+  busy = false;
+  activePreset = null;
+  tileMode = false;
+  render();
 });
 $('reset').addEventListener('click', () => update({ ...DEFAULT_STATE }));
 
-for (const b of document.querySelectorAll<HTMLButtonElement>('[data-preset]')) {
+// Draw the kolam once more, also when it is set to stand still.
+$('replay').addEventListener('click', () => {
+  if (tileMode) return;
+  editing = false;
+  busy = false;
+  render();
+  art.removeAttribute('draw');
+  art.setAttribute('draw', state.draw === 'none' ? 'enter' : state.draw);
+});
+
+FLOORS.forEach((f, i) => {
+  const b = Object.assign(document.createElement('button'), { type: 'button', title: f.name });
+  b.dataset.floor = String(i);
+  b.setAttribute('aria-label', f.name);
+  b.style.cssText = `--c:${f.bg};--l:${f.color};--d:${f.dot}`;
   b.addEventListener('click', () => {
-    const name = b.dataset.preset as keyof typeof PRESETS;
-    // A preset sets the shape and motion; seed and colours stay as the visitor chose them.
-    const { seed, color, dot, bg } = state;
-    setState({ ...DEFAULT_STATE, seed, color, dot, bg, ...PRESETS[name] });
+    const keep = { tileMode, activePreset };
+    update({ color: f.color, dot: f.dot, bg: f.bg });
+    ({ tileMode, activePreset } = keep);
+    render();
+  });
+  $('floors').append(b);
+});
+
+type PresetName = keyof typeof PRESETS;
+/** A preset sets the shape and motion; the seed and, unless it brings its own, the colours stay. */
+const withPreset = (name: PresetName): PlaygroundState => {
+  const { seed, color, dot, bg } = state;
+  return { ...DEFAULT_STATE, seed, color, dot, bg, ...PRESETS[name] };
+};
+const thumbs = new Map<PresetName, HTMLElement>();
+for (const name of Object.keys(PRESETS) as PresetName[]) {
+  const b = Object.assign(document.createElement('button'), { type: 'button' });
+  b.dataset.preset = name;
+  const pic = document.createElement('span');
+  pic.className = 'thumb';
+  const inner = document.createElement(name === 'tile' ? 'i' : 'kolam-art');
+  pic.append(inner);
+  b.append(pic, name[0].toUpperCase() + name.slice(1));
+  thumbs.set(name, inner);
+  const shape = withPreset(name);
+  inner.style.setProperty('--aspect', aspectOf(generateKolam({ cols: shape.cols, rows: shape.rows ?? shape.cols, grid: shape.grid, seed: '' })));
+  b.addEventListener('click', () => {
+    setState(withPreset(name));
     editing = false;
+    busy = false;
     activePreset = name;
     tileMode = name === 'tile';
     render();
   });
+  // A look at how it will be drawn.
+  b.addEventListener('pointerenter', () => { if (name !== 'tile') { inner.setAttribute('duration', '1100'); inner.setAttribute('draw', 'enter'); } });
+  b.addEventListener('pointerleave', () => inner.removeAttribute('draw'));
+  $('presets').append(b);
 }
+
+/** The presets, drawn small from the current seed and colours. */
+function showThumbs(): void {
+  for (const [name, el] of thumbs) {
+    const s = withPreset(name);
+    if (name === 'tile') {
+      el.style.background = s.color;
+      for (const p of ['mask-image', '-webkit-mask-image']) el.style.setProperty(p, tileUrl());
+      continue;
+    }
+    const attrs: Record<string, string | null> = {
+      seed: s.seed, cols: String(s.cols), rows: s.rows === null ? null : String(s.rows), grid: s.grid, symmetry: s.symmetry, pattern: s.pattern, density: String(s.density),
+      line: s.line, palette: s.palette || null, fill: s.fill || null, 'single-line': s.singleLine ? '' : null, weight: String(Math.max(3, s.weight)),
+    };
+    for (const [key, v] of Object.entries(attrs)) {
+      if (v === null) el.removeAttribute(key);
+      else if (el.getAttribute(key) !== v) el.setAttribute(key, v);
+    }
+    // Colours made for another floor would vanish on this one.
+    el.style.setProperty('--kolam', PRESETS[name].color ? state.color : s.color);
+    el.style.setProperty('--kolam-dot', PRESETS[name].dot ? state.dot : s.dot);
+    if (PRESETS[name].bg && s.bg !== state.bg) { el.removeAttribute('palette'); }
+  }
+}
+
+/** Designs on the wall: each is loaded into the playground by a click. */
+const WALL: (Partial<PlaygroundState> & { name: string; seed: string })[] = [
+  { name: 'One unbroken line', seed: 'Meena & Arjun', cols: 11, grid: 'diamond', singleLine: true },
+  { name: 'Heart', seed: 'frame', cols: 9, grid: 'heart' },
+  { name: 'Pinwheel', seed: 'wind', cols: 7, symmetry: 'r4' },
+  { name: 'Star', seed: 'star', cols: 11, grid: 'star' },
+  { name: 'Nested diamonds', seed: 'a', cols: 9, pattern: 'diamonds' },
+  { name: 'Double line', seed: 'Thomas', cols: 7, line: 'double' },
+  { name: 'Pointed turns', seed: 'Farida', cols: 6, line: 'pointed' },
+  { name: 'Hexagon', seed: 'net', cols: 6, rows: 9, grid: 'hexagon' },
+  { name: 'Frame', seed: 'frame', cols: 7, grid: 'frame', thickness: 2 },
+];
+const wallArt: HTMLElement[] = [];
+const seen = new IntersectionObserver((entries) => {
+  for (const { isIntersecting, target } of entries) {
+    if (!isIntersecting) continue;
+    seen.unobserve(target);
+    const i = Number((target as HTMLElement).dataset.wall), w = WALL[i];
+    const el = document.createElement('kolam-art');
+    for (const [key, v] of Object.entries({ seed: w.seed, cols: w.cols, rows: w.rows ?? w.cols, thickness: w.thickness ?? 1, grid: w.grid ?? 'square', symmetry: w.symmetry ?? 'd4', pattern: w.pattern ?? 'scatter', line: w.line ?? 'round', weight: 2.4, draw: 'enter', duration: i ? 2000 : 5000, delay: i * 120 })) el.setAttribute(key, String(v));
+    if (w.singleLine) el.setAttribute('single-line', '');
+    target.append(el);
+    wallArt.push(el);
+    showWall();
+  }
+}, { threshold: 0.25 });
+WALL.forEach((w, i) => {
+  const b = Object.assign(document.createElement('button'), { type: 'button' });
+  const pic = document.createElement('span');
+  pic.className = 'pic';
+  pic.dataset.wall = String(i);
+  b.append(pic, w.name);
+  b.addEventListener('click', () => {
+    const { color, dot, bg } = state;
+    const { name: _, ...design } = w;
+    setState({ ...DEFAULT_STATE, color, dot, bg, draw: 'enter', ...design });
+    editing = false;
+    busy = false;
+    activePreset = null;
+    tileMode = false;
+    render();
+    $('studio').scrollIntoView();
+    $('replay').focus({ preventScroll: true });
+  });
+  $('wall').append(b);
+  seen.observe(pic);
+});
+function showWall(): void {
+  for (const el of wallArt) {
+    el.style.setProperty('--kolam', state.color);
+    el.style.setProperty('--kolam-dot', state.dot);
+  }
+}
+
+const KINDS: [SnippetKind, string][] = [['html', 'HTML'], ['react', 'React'], ['vue', 'Vue'], ['svelte', 'Svelte'], ['js', 'JavaScript'], ['cli', 'Command line']];
+const tabs = KINDS.map(([kind, name]) => {
+  const b = Object.assign(document.createElement('button'), { type: 'button', id: `tab-${kind}`, textContent: name });
+  b.setAttribute('role', 'tab');
+  b.setAttribute('aria-controls', 'tabpanel');
+  b.addEventListener('click', () => pickTab(kind));
+  $('tabs').append(b);
+  return b;
+});
+function pickTab(kind: SnippetKind): void {
+  snippet = kind;
+  KINDS.forEach(([k], i) => {
+    tabs[i].setAttribute('aria-selected', String(k === kind));
+    tabs[i].tabIndex = k === kind ? 0 : -1;
+  });
+  $('tabpanel').setAttribute('aria-labelledby', `tab-${kind}`);
+  $('install').hidden = kind === 'cli'; // npx fetches it
+  tagBox.value = snippetFor(kind, state, colours);
+}
+$('tabs').addEventListener('keydown', (e) => {
+  const step = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
+  if (!step) return;
+  e.preventDefault();
+  const next = (KINDS.findIndex(([k]) => k === snippet) + step + KINDS.length) % KINDS.length;
+  pickTab(KINDS[next][0]);
+  tabs[next].focus();
+});
+
+const words = $('words');
+words.setAttribute('contenteditable', 'plaintext-only');
+if (words.contentEditable !== 'plaintext-only') words.setAttribute('contenteditable', 'true');
 
 let statusTimer = 0;
 function say(msg: string): void {
   statusEl.textContent = msg;
+  statusEl.classList.add('on');
   clearTimeout(statusTimer);
-  statusTimer = window.setTimeout(() => { statusEl.textContent = ''; }, 2500);
+  statusTimer = window.setTimeout(() => statusEl.classList.remove('on'), 2500);
 }
 
 $('copy').addEventListener('click', async () => {
   try {
     await navigator.clipboard.writeText(tagBox.value);
-    say('Copied.');
+    say('Code copied.');
   } catch {
     tagBox.select();
     say('Press Ctrl+C to copy.');
+  }
+});
+
+$('share').addEventListener('click', async () => {
+  const link = location.origin + address();
+  try {
+    await navigator.clipboard.writeText(link);
+    say('Link copied.');
+  } catch {
+    history.replaceState(null, '', link);
+    say('Copy the link from the address bar.');
   }
 });
 
@@ -307,9 +555,10 @@ async function toPng(svg: string, side: number): Promise<Blob> {
   return new Promise((done, fail) => canvas.toBlob((b) => (b ? done(b) : fail(new Error('no image'))), 'image/png'));
 }
 
-$('download').addEventListener('click', async () => {
+type Format = 'svg' | 'png' | 'sheet' | 'plot';
+for (const b of document.querySelectorAll<HTMLButtonElement>('[data-format]')) b.addEventListener('click', () => download(b.dataset.format as Format));
+async function download(format: Format): Promise<void> {
   const s = state;
-  const format = $<HTMLSelectElement>('format').value;
   const named = s.mirrors !== null ? 'design' : s.seed;
   const svgBlob = (svg: string): Blob => new Blob([svg], { type: 'image/svg+xml' });
   let blob: Blob;
@@ -329,7 +578,8 @@ $('download').addEventListener('click', async () => {
   a.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
   say('Downloaded.');
-});
+}
 
 $('panel').addEventListener('submit', (e) => e.preventDefault());
+pickTab('html');
 render();

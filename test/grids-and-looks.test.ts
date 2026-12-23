@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
   describeKolam, generateKolam, kolamCells, kolamCode, kolamFrame, kolamFromCode, kolamNodes, kolamPlot, kolamSheet, kolamSvg, kolamTile, mirrorImages, prng,
-  type Kolam, type KolamGrid, type KolamLine, type KolamOptions, type KolamSymmetry,
+  type Kolam, type KolamGrid, type KolamLine, type KolamOptions, type KolamPattern, type KolamSymmetry,
 } from '../src/index';
 
+const NEW: KolamGrid[] = ['staggered', 'frame', 'circle', 'cross', 'star', 'heart', 'hexagon', 'triangle'];
 const LINES: KolamLine[] = ['round', 'pointed', 'double', 'chalk'];
 
 function* randomOptions(n: number, grids: KolamGrid[]): Generator<KolamOptions> {
@@ -11,7 +12,7 @@ function* randomOptions(n: number, grids: KolamGrid[]): Generator<KolamOptions> 
     const r = prng(s + 7);
     yield {
       cols: 1 + Math.floor(r() * 9), rows: 1 + Math.floor(r() * 9), seed: s, density: r(), thickness: 1 + Math.floor(r() * 3),
-      symmetry: (['d4', 'd2', 'd1', 'none'] as KolamSymmetry[])[Math.floor(r() * 4)], grid: grids[Math.floor(r() * grids.length)], line: LINES[Math.floor(r() * 4)],
+      symmetry: (['d4', 'd2', 'd1', 'none', 'r4', 'r2'] as KolamSymmetry[])[Math.floor(r() * 6)], grid: grids[Math.floor(r() * grids.length)], line: LINES[Math.floor(r() * 4)],
     };
   }
 }
@@ -35,7 +36,7 @@ describe('staggered and frame grids', () => {
   });
 
   it('draw every step round every dot once, inside the picture, in any line style', () => {
-    for (const o of randomOptions(300, ['staggered', 'frame'])) {
+    for (const o of randomOptions(400, NEW)) {
       const k = generateKolam(o);
       expect(Math.round(k.lengths.reduce((a, b) => a + b, 0) / (Math.SQRT2 * 12))).toBe(4 * k.dots.length);
       for (const [x, y] of points(k.strands.join(''))) {
@@ -48,7 +49,7 @@ describe('staggered and frame grids', () => {
   });
 
   it('give one line when asked, and codes that round-trip', () => {
-    for (const o of randomOptions(300, ['staggered', 'frame'])) {
+    for (const o of randomOptions(400, NEW)) {
       const k = generateKolam({ ...o, singleLine: true });
       expect(k.loops).toHaveLength(1);
       expect(kolamFromCode(kolamCode(k), { line: o.line })).toEqual(k);
@@ -61,6 +62,23 @@ describe('staggered and frame grids', () => {
     expect(generateKolam({ cols: 7, rows: 7, seed: 'one side', symmetry: 'd1' }).symmetry).toBe('d1');
   });
 
+  it('cut the shapes out of the dots', () => {
+    const rows = (grid: KolamGrid, cols: number, r = cols) => dotRows(generateKolam({ cols, rows: r, seed: 1, grid }));
+    expect(rows('circle', 7)).toEqual([3, 5, 7, 7, 7, 5, 3]);
+    expect(rows('cross', 7)).toEqual([3, 3, 7, 7, 7, 3, 3]);
+    expect(rows('star', 7)).toEqual([1, 5, 5, 7, 5, 5, 1]);
+    expect(rows('heart', 7)).toEqual([4, 7, 7, 7, 5, 3, 1]);
+    expect(rows('hexagon', 5)).toEqual([3, 4, 5, 4, 3]);
+    expect(rows('hexagon', 5, 3)).toEqual([4, 5, 4]);
+    expect(rows('triangle', 5)).toEqual([1, 2, 3, 4, 5]);
+    expect(rows('triangle', 5, 3)).toEqual([3, 4, 5]);
+    // More rows than the slopes allow are left out, and a heart that is too small is a plain grid.
+    expect(rows('hexagon', 2, 9)).toEqual([1, 2, 1]);
+    expect(rows('triangle', 3, 9)).toEqual([1, 2, 3]);
+    expect(generateKolam({ cols: 4, rows: 4, seed: 1, grid: 'heart' }).grid).toBe('square');
+    expect(kolamFromCode('3x9t-A')).toBeNull();
+  });
+
   it('codes name the grid, and near misses are refused', () => {
     expect(kolamCode(generateKolam({ cols: 2, rows: 2, seed: 1, grid: 'staggered', density: 0, passes: 0 }))).toBe('2x2s-A');
     expect(kolamCode({ ...kolamFrame(3, 3, 1), mirrors: new Map() })).toBe('3x3f1-AA');
@@ -68,9 +86,60 @@ describe('staggered and frame grids', () => {
   });
 });
 
+describe('turning symmetry and patterns', () => {
+  const PATTERNS: KolamPattern[] = ['scatter', 'rings', 'diamonds', 'lattice'];
+  const of = (o: Partial<KolamOptions>) => generateKolam({ cols: 7, rows: 7, seed: 's', ...o });
+  const codes = (o: Partial<KolamOptions>, n = 200) => new Set(Array.from({ length: n }, (_, seed) => kolamCode(of({ ...o, seed }))));
+
+  it('a pinwheel is the same after a turn, but not in a mirror', () => {
+    for (const pattern of PATTERNS) {
+      const k = of({ symmetry: 'r4', pattern, seed: 3 });
+      for (const [key, on] of k.mirrors) {
+        const [x, y] = key.split(',').map(Number);
+        expect(k.mirrors.get(`${14 - y},${x}`)).toBe(on);
+      }
+      expect(k.symmetry).toBe('r4');
+      expect(mirrorImages(k, '1,2', 'r4').sort()).toEqual(['1,2', '12,1', '13,12', '2,13']);
+    }
+    expect(of({ rows: 5, symmetry: 'r4' }).symmetry).toBe('r2');
+    expect(of({ grid: 'heart', symmetry: 'r4', seed: 5 }).symmetry).toBe('none');
+    expect(describeKolam(of({ symmetry: 'r4', seed: 3 }))).toContain('the same after a quarter turn');
+  });
+
+  it('turning gives small grids many more designs', () => {
+    expect(codes({ symmetry: 'd4', cols: 5, rows: 5 }).size).toBeLessThan(30);
+    expect(codes({ symmetry: 'r4', cols: 5, rows: 5 }).size).toBeGreaterThan(50);
+  });
+
+  it('patterns keep the symmetry, are never plain, and leave scatter as it was', () => {
+    for (const pattern of PATTERNS) {
+      for (const o of randomOptions(150, ['square', 'diamond', ...NEW])) {
+        const k = generateKolam({ ...o, pattern });
+        expect(kolamFromCode(kolamCode(k), { line: o.line })).toEqual(k);
+        expect(generateKolam({ ...o, pattern, singleLine: true }).loops).toHaveLength(1);
+      }
+    }
+    for (const pattern of PATTERNS) {
+      for (let seed = 0; seed < 60; seed++) {
+        const k = of({ pattern, symmetry: 'd4', seed });
+        expect(k.symmetry).toBe('d4');
+        expect([...k.mirrors.values()]).toContain(true);
+      }
+      expect([...of({ pattern, density: 0, passes: 0 }).mirrors.values()]).not.toContain(true);
+    }
+    expect(of({ pattern: 'scatter' })).toEqual(of({}));
+    expect(of({ pattern: 'rings', wrap: true })).toEqual(of({ wrap: true }));
+  });
+
+  it('what the new seeds draw is locked', () => {
+    const drawn = [...NEW.map((grid) => of({ grid, symmetry: 'd4' })), ...PATTERNS.flatMap((pattern) => (['d4', 'd2', 'd1', 'r4', 'r2', 'none'] as const).map((symmetry) => of({ pattern, symmetry })))];
+    expect(drawn.map(kolamCode)).toMatchSnapshot();
+  });
+});
+
 describe('editor helpers', () => {
   it('kolamNodes puts every mirror halfway between two pullis, at right angles to them', () => {
-    for (const o of randomOptions(120, ['square', 'diamond', 'staggered', 'frame'])) {
+    for (const o of randomOptions(200, [...NEW, 'square', 'diamond'])) {
       const k = generateKolam(o);
       const nodes = kolamNodes(k);
       expect(nodes.map((n) => n.key).sort()).toEqual([...k.mirrors.keys()].sort());

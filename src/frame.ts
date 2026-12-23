@@ -3,6 +3,7 @@
  * Browser-only entry (`kolam-engine/frame`); importing it without a DOM is safe and does nothing.
  */
 import { generateKolam, type Kolam, type KolamLine, type KolamSymmetry } from './index.js';
+import { bakeChalk } from './chalk.js';
 import { Base, LINES, SYMMETRIES, colours, makeShadow, num, oneOf, paint, upgradeProperties } from './paint.js';
 
 const ATTRS = ['seed', 'size', 'thickness', 'symmetry', 'density', 'single-line', 'line', 'palette', 'fill', 'weight', 'no-dots', 'draw', 'duration'];
@@ -144,7 +145,8 @@ export class KolamFrame extends Base {
     const k: Kolam = generateKolam({ cols, rows, seed, symmetry, density, singleLine, line, thickness, grid: 'frame' });
     svg.setAttribute('class', this.draw === 'enter' ? 'kolam-draw' : '');
     svg.style.setProperty('--kolam-dur', `${this.duration}ms`);
-    paint(svg, k, { weight: this.weight, noDots: this.noDots, palette: colours(this.palette), fill: colours(this.fill) });
+    const lines = paint(svg, k, { weight: this.weight, noDots: this.noDots, palette: colours(this.palette), fill: colours(this.fill) });
+    if (this.draw === 'enter') bakeChalk(svg, k, lines, this.weight);
   }
 }
 

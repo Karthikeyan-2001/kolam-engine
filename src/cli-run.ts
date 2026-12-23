@@ -2,7 +2,7 @@
 import { parseArgs } from 'node:util';
 import {
   describeKolam, generateKolam, kolamCode, kolamFromCode, kolamPlot, kolamSheet, kolamSvg,
-  type KolamGrid, type KolamLine, type KolamSymmetry,
+  type KolamGrid, type KolamLine, type KolamPattern, type KolamSymmetry,
 } from './index.js';
 
 export interface CliResult { code: number; out?: string; err?: string; file?: string }
@@ -15,9 +15,11 @@ Design
   -s, --seed <text>       any text; the same seed gives the same kolam (default "kolam")
   -c, --cols <n>          dot columns (default 7)
   -r, --rows <n>          dot rows (default: same as cols)
-  -g, --grid <kind>       square, diamond, staggered or frame (default square)
+  -g, --grid <kind>       square, diamond, staggered, frame, circle, cross, star,
+                          heart, hexagon or triangle (default square)
       --thickness <n>     rings of dots in a frame (default 1)
-      --symmetry <kind>   d4, d2, d1 or none (default d4)
+      --symmetry <kind>   d4, d2, d1 (mirrored), r4, r2 (turning) or none (default d4)
+      --pattern <kind>    scatter, rings, diamonds or lattice (default scatter)
       --density <0..1>    share of mirrors (default 0.35)
       --single-line       always one unbroken line
       --code <code>       draw this design code instead of a seed
@@ -68,7 +70,7 @@ export function runCli(argv: string[], version: string): CliResult {
       args: argv,
       options: {
         seed: { type: 'string', short: 's' }, cols: { type: 'string', short: 'c' }, rows: { type: 'string', short: 'r' },
-        grid: { type: 'string', short: 'g' }, thickness: { type: 'string' }, symmetry: { type: 'string' }, density: { type: 'string' },
+        grid: { type: 'string', short: 'g' }, thickness: { type: 'string' }, symmetry: { type: 'string' }, pattern: { type: 'string' }, density: { type: 'string' },
         'single-line': { type: 'boolean' }, code: { type: 'string' },
         line: { type: 'string', short: 'l' }, weight: { type: 'string' }, color: { type: 'string' }, 'dot-color': { type: 'string' },
         palette: { type: 'string' }, fill: { type: 'string' }, background: { type: 'string' }, 'no-dots': { type: 'boolean' },
@@ -85,9 +87,10 @@ export function runCli(argv: string[], version: string): CliResult {
     const singleLine = v['single-line'] ?? false;
     const options = {
       seed: v.seed ?? 'kolam', cols, rows: number('rows', v.rows, cols, 1, 200), line, singleLine,
-      grid: choice<KolamGrid>('grid', v.grid, ['square', 'diamond', 'staggered', 'frame'], 'square'),
+      grid: choice<KolamGrid>('grid', v.grid, ['square', 'diamond', 'staggered', 'frame', 'circle', 'cross', 'star', 'heart', 'hexagon', 'triangle'], 'square'),
       thickness: number('thickness', v.thickness, 1, 1, 100),
-      symmetry: choice<KolamSymmetry>('symmetry', v.symmetry, ['d4', 'd2', 'd1', 'none'], 'd4'),
+      symmetry: choice<KolamSymmetry>('symmetry', v.symmetry, ['d4', 'd2', 'd1', 'r4', 'r2', 'none'], 'd4'),
+      pattern: choice<KolamPattern>('pattern', v.pattern, ['scatter', 'rings', 'diamonds', 'lattice'], 'scatter'),
       density: number('density', v.density, 0.35, 0, 1),
     };
     const k = v.code === undefined ? generateKolam(options) : kolamFromCode(v.code, { line, singleLine });

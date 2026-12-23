@@ -142,7 +142,7 @@ describe('<kolam-art> grid, single-line and mirrors', () => {
   });
 
   it('new properties reflect attributes and fall back', async () => {
-    const el = (await mount('<kolam-art grid="hexagon"></kolam-art>')) as any;
+    const el = (await mount('<kolam-art grid="octagon"></kolam-art>')) as any;
     expect([el.grid, el.singleLine, el.mirrors]).toEqual(['square', false, null]);
     el.grid = 'diamond';
     expect(el.getAttribute('grid')).toBe('diamond');

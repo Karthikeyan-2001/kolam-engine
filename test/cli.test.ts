@@ -32,7 +32,7 @@ describe('command line', () => {
   });
 
   it('explains bad options and exits with 2', () => {
-    for (const bad of [['--cols', 'x'], ['--cols', '0'], ['--grid', 'hexagon'], ['--code', 'nope'], ['--nope'], ['stray']]) {
+    for (const bad of [['--cols', 'x'], ['--cols', '0'], ['--grid', 'octagon'], ['--code', 'nope'], ['--nope'], ['stray']]) {
       const { code, out, err } = run(...bad);
       expect(code, bad.join(' ')).toBe(2);
       expect(out).toBeUndefined();

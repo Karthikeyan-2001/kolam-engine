@@ -1,6 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import { generateKolam, kolamCode } from '../src/index';
-import { DEFAULT_STATE, clampField, patchFromCode, stateFromQuery, queryFromState, tagFor, type PlaygroundState } from '../playground/state';
+import * as engine from '../src/index';
+import { colours } from '../src/paint';
+import { DEFAULT_STATE, FLOORS, PRESETS, SHOWCASE, clampField, patchFromCode, snippetFor, stateFromQuery, queryFromState, tagFor, type PlaygroundState } from '../playground/state';
 
 describe('playground state', () => {
   it('clampField limits typed numbers with the URL ranges', () => {
@@ -14,7 +16,7 @@ describe('playground state', () => {
 
   it('round-trips through the URL', () => {
     const s: PlaygroundState = {
-      seed: 'M-014 & co', cols: 9, rows: 4, grid: 'frame', thickness: 2, symmetry: 'd2', density: 0.2, singleLine: true, mirrors: null, line: 'double', palette: '#111, rgb(1, 2, 3)', fill: '#eee', draw: 'cycle', noDots: true,
+      seed: 'M-014 & co', cols: 9, rows: 4, grid: 'frame', thickness: 2, symmetry: 'r2', pattern: 'rings', density: 0.2, singleLine: true, mirrors: null, line: 'double', palette: '#111, rgb(1, 2, 3)', fill: '#eee', draw: 'cycle', noDots: true,
       weight: 3.5, progress: 0.5, delay: 300, duration: 1800, period: 9000,
       color: '#112233', dot: '#aabbcc', bg: '#fefefe',
     };
@@ -35,7 +37,7 @@ describe('playground state', () => {
   it('keeps old links working: `line` is the colour, `style` the line style', () => {
     expect(stateFromQuery('line=112233&duration=1800')).toEqual({ ...DEFAULT_STATE, color: '#112233', duration: 1800 });
     expect(stateFromQuery('style=chalk').line).toBe('chalk');
-    expect(stateFromQuery('style=zigzag&grid=hexagon')).toEqual(DEFAULT_STATE);
+    expect(stateFromQuery('style=zigzag&grid=octagon&pattern=spots')).toEqual(DEFAULT_STATE);
   });
 
   it('tag carries the new looks, escaped', () => {
@@ -69,5 +71,46 @@ describe('playground state', () => {
     expect(tag).toContain('--kolam:');
     const esc = tagFor({ ...DEFAULT_STATE, seed: 'a"b<c' });
     expect(esc).toContain('seed="a&quot;b&lt;c"');
+  });
+});
+
+describe('playground code snippets', () => {
+  const hard: PlaygroundState = {
+    ...DEFAULT_STATE, seed: `O'Brien "{x}" \\ $1`, cols: 6, rows: 4, grid: 'frame', thickness: 1, symmetry: 'r2', pattern: 'diamonds', density: 0.2, singleLine: true,
+    line: 'double', palette: 'rgb(1, 2, 3), teal', fill: '#eee', weight: 3,
+  };
+  const edited: PlaygroundState = { ...DEFAULT_STATE, ...patchFromCode(engine.kolamCode(engine.generateKolam({ cols: 4, rows: 4, seed: 1 })))!, line: 'chalk' };
+
+  /** Run the JavaScript snippet against the real engine. */
+  const run = (s: PlaygroundState): string => {
+    const body = snippetFor('js', s, colours).replace(/import (\{[^}]*\}) from 'kolam-engine';/, 'const $1 = engine;');
+    return new Function('engine', `${body}\nreturn svg;`)(engine);
+  };
+
+  it('the JavaScript snippet draws the kolam on screen', () => {
+    for (const s of [SHOWCASE, hard, { ...DEFAULT_STATE, noDots: true }, ...Object.values(PRESETS).map((p) => ({ ...DEFAULT_STATE, ...p }))]) {
+      const k = engine.generateKolam({ seed: s.seed, cols: s.cols, rows: s.rows ?? s.cols, grid: s.grid, thickness: s.thickness, symmetry: s.symmetry, pattern: s.pattern, density: s.density, singleLine: s.singleLine, line: s.line });
+      const svg = run(s);
+      for (const d of k.strands) expect(svg).toContain(d);
+      expect(svg.includes('<circle')).toBe(!s.noDots);
+    }
+    for (const d of engine.kolamFromCode(edited.mirrors!)!.loops) expect(run(edited)).toContain(d);
+  });
+
+  it('the framework snippets hold the tag', () => {
+    for (const kind of ['html', 'vue', 'svelte', 'react'] as const) {
+      expect(snippetFor(kind, SHOWCASE, colours)).toContain('<kolam-art seed="kolam" cols="7" single-line line="chalk" draw="hand" weight="2.8"');
+    }
+    expect(snippetFor('react', hard, colours)).toContain("style={{ '--kolam': '#7a2e1f', '--kolam-dot': '#c8901a' } as React.CSSProperties}></kolam-art>");
+    expect(snippetFor('svelte', hard, colours).split('</script>')[1]).not.toContain('{');
+  });
+
+  it('every floor gives its line enough contrast', () => {
+    const lum = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255)
+      .map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4)).reduce((t, c, i) => t + c * [0.2126, 0.7152, 0.0722][i], 0);
+    for (const f of FLOORS) {
+      const [a, b] = [lum(f.color), lum(f.bg)].sort((x, y) => y - x);
+      expect((a + 0.05) / (b + 0.05)).toBeGreaterThan(4.5);
+    }
   });
 });

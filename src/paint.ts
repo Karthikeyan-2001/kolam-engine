@@ -1,9 +1,10 @@
 /** Shared by the custom elements: styles, attribute parsing and drawing a kolam into an `<svg>`. Internal. */
-import { chalkFilter, chalkId, kolamCells, strandWidth, type Kolam, type KolamGrid, type KolamLine, type KolamSymmetry } from './index.js';
+import { chalkFilter, chalkId, kolamCells, strandWidth, type Kolam, type KolamGrid, type KolamLine, type KolamPattern, type KolamSymmetry } from './index.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
-export const SYMMETRIES: readonly KolamSymmetry[] = ['d4', 'd2', 'd1', 'none'];
-export const GRIDS: readonly KolamGrid[] = ['square', 'diamond', 'staggered', 'frame'];
+export const SYMMETRIES: readonly KolamSymmetry[] = ['d4', 'd2', 'd1', 'r4', 'r2', 'none'];
+export const GRIDS: readonly KolamGrid[] = ['square', 'diamond', 'staggered', 'frame', 'circle', 'cross', 'star', 'heart', 'hexagon', 'triangle'];
+export const PATTERNS: readonly KolamPattern[] = ['scatter', 'rings', 'diamonds', 'lattice'];
 export const LINES: readonly KolamLine[] = ['round', 'pointed', 'double', 'chalk'];
 
 // Node (no DOM): extend an empty stand-in so the modules still load.

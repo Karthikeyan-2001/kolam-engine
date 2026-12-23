@@ -119,8 +119,48 @@ describe('draw="hand"', () => {
     let last = 0;
     for (let t = 0; t <= 1; t += 0.01) { const w = wayAt(pace, t); expect(w).toBeGreaterThanOrEqual(last); last = w; }
     expect([wayAt(pace, 0), wayAt(pace, 1)]).toEqual([0, 1]);
+    // The speed eases into and out of a turn: never a jump from one step to the next.
+    const speed = pace.way.slice(1).map((w, i) => (w - pace.way[i]) / (pace.time[i + 1] - pace.time[i]));
+    for (let i = 1; i < speed.length; i++) expect(Math.max(speed[i] / speed[i - 1], speed[i - 1] / speed[i])).toBeLessThan(1.15);
+    expect(Math.max(...speed) / Math.min(...speed)).toBeGreaterThan(1.4);
     const mixed = paceOf('M0 0L10 0C15 0 15 0 20 0Z');
     expect(wayAt(mixed, 0.5)).toBeGreaterThan(0.5);
+  });
+});
+
+describe('animated chalk', () => {
+  afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+  const mask = (el: Element) => all(el, 'mask')[0];
+  const settle = () => new Promise((r) => setTimeout(r, 20));
+  /** A browser that can paint pictures. */
+  const canPaint = () => {
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue({ width: 300 } as DOMRect);
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({ drawImage: () => {} } as any);
+    vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation((done) => done(new Blob(['x'], { type: 'image/png' })));
+    vi.stubGlobal('Image', class { onload = () => {}; set src(_: string) { setTimeout(() => this.onload()); } });
+  };
+
+  it('is seen through a picture of the finished chalk instead of the filter', async () => {
+    canPaint();
+    const el = await mount<any>('<kolam-art seed="s" line="chalk" draw="enter" weight="3"></kolam-art>');
+    const g = lines(el)[0].parentElement!;
+    expect(g.hasAttribute('filter')).toBe(true);
+    await vi.waitFor(() => expect(mask(el)).toBeDefined());
+    mask(el).firstElementChild!.dispatchEvent(new Event('load'));
+    expect(g.getAttribute('mask')).toBe(`url(#${mask(el).id})`);
+    expect(g.hasAttribute('filter')).toBe(false);
+    expect(lines(el).every((p) => p.getAttribute('stroke-width') === '3.7')).toBe(true);
+  });
+
+  it('keeps the filter when still, and where no picture can be made', async () => {
+    const plain = await mount('<kolam-art seed="s" line="chalk" draw="enter"></kolam-art>');
+    canPaint();
+    const still = await mount('<kolam-art seed="s" line="chalk"></kolam-art>');
+    await settle();
+    for (const el of [plain, still]) {
+      expect(mask(el)).toBeUndefined();
+      expect(lines(el)[0].parentElement!.hasAttribute('filter')).toBe(true);
+    }
   });
 });
 

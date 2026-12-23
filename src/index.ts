@@ -15,17 +15,25 @@
  *    the line stays inside the diamond. A frame grid leaves out the middle in the same way.
  *  - A staggered grid is the same lattice turned by 45 degrees: rows of dots offset by half a step, each
  *    dot next to the ones diagonally above and below it. Everything up to the drawing works on the
- *    unturned lattice; `Board.place` turns the result.
+ *    unturned lattice; `Board.place` turns the result. Hexagons and triangles are cut from it.
  */
 
-/** d4 = all eight, d2 = left/right and top/bottom, d1 = left/right only. */
-export type KolamSymmetry = 'd4' | 'd2' | 'd1' | 'none';
+/** d4 = all eight, d2 = left/right and top/bottom, d1 = left/right only; r4 and r2 look the same after a quarter or half turn, without being mirrored. */
+export type KolamSymmetry = 'd4' | 'd2' | 'd1' | 'r4' | 'r2' | 'none';
 
 /**
  * square = every dot of cols x rows; diamond = rows that grow to the middle and shrink again (1-3-5-3-1);
- * staggered = rows of cols and cols - 1 dots in turn, offset by half a step; frame = only the outer dots.
+ * staggered = rows of cols and cols - 1 dots in turn, offset by half a step; frame = only the outer dots;
+ * circle, cross, star (a diamond over a square) and heart = that shape cut from cols x rows;
+ * hexagon = offset rows that grow to cols dots and shrink again (3-4-5-4-3); triangle = offset rows that grow to cols (1-2-3-4-5).
  */
-export type KolamGrid = 'square' | 'diamond' | 'staggered' | 'frame';
+export type KolamGrid = 'square' | 'diamond' | 'staggered' | 'frame' | 'circle' | 'cross' | 'star' | 'heart' | 'hexagon' | 'triangle';
+
+/**
+ * How the mirrors are laid out. scatter = anywhere, then nudged towards fewer loops; rings = walls on squares round
+ * the centre; diamonds = walls on diamonds round the centre; lattice = a small motif that repeats.
+ */
+export type KolamPattern = 'scatter' | 'rings' | 'diamonds' | 'lattice';
 
 /** round = smooth turns; pointed = every turn comes to a tip; double = two parallel lines; chalk = round, with a rough powdery edge. */
 export type KolamLine = 'round' | 'pointed' | 'double' | 'chalk';
@@ -37,7 +45,9 @@ export interface KolamOptions {
   seed: string | number;
   /**
    * d4 = square medallion (needs cols === rows), d2 = mirrored left/right and top/bottom, d1 = left/right only.
-   * A staggered grid allows d2 with an odd number of rows and d1 with an even one; higher requests are lowered.
+   * r4 (needs cols === rows) and r2 turn instead of mirroring, like a pinwheel.
+   * Where the dots do not allow a symmetry it is lowered: a staggered grid allows d2 with an odd number of rows
+   * and d1 with an even one, a heart or triangle d1.
    */
   symmetry?: KolamSymmetry;
   /** Probability that an interior node holds a mirror (0..1). Low = long weaving lines, high = more rings. */
@@ -52,6 +62,8 @@ export interface KolamOptions {
   grid?: KolamGrid;
   /** How many rings of dots a `frame` grid keeps. Default 1. */
   thickness?: number;
+  /** How the mirrors are laid out. Default scatter. Ignored with `wrap`. */
+  pattern?: KolamPattern;
   /** How the line is drawn. It never changes the design. Default round. With `wrap`, chalk is drawn round. */
   line?: KolamLine;
   /**
@@ -134,6 +146,27 @@ function inDiamond(i: number, j: number, cols: number, rows: number): boolean {
   return a <= 1 || b <= 1 || a * rows + b * cols <= cols * rows;
 }
 
+/** Grids on the lattice turned by 45 degrees. */
+const isTurned = (grid: KolamGrid): boolean => grid === 'staggered' || grid === 'hexagon' || grid === 'triangle';
+
+/** Whether dot (i, j) of the cols x rows box belongs to a shape cut from the square lattice. */
+function inShape(grid: KolamGrid, i: number, j: number, cols: number, rows: number): boolean {
+  const a = Math.abs(2 * i + 1 - cols), b = Math.abs(2 * j + 1 - rows);
+  switch (grid) {
+    case 'diamond': return inDiamond(i, j, cols, rows);
+    case 'circle': return (a / cols) ** 2 + (b / rows) ** 2 <= 1;
+    case 'cross': return a <= Math.max(1, cols / 3) || b <= Math.max(1, rows / 3);
+    case 'star': return inDiamond(i, j, cols, rows) || (a <= 0.7 * cols && b <= 0.7 * rows);
+    case 'heart': {
+      const lobe = Math.max(1, Math.min(Math.round(rows * 0.2), Math.ceil(cols / 4) - 1));
+      // The top rows: a notch in the middle, and rounded shoulders. Then a taper down to the point.
+      if (j < lobe) return a > 2 * (lobe - j) - 1 && a <= cols - 1 - 2 * (lobe - j);
+      return a <= Math.max(1, 2 * (rows - 1 - j) * Math.max(1, cols / rows));
+    }
+    default: return true;
+  }
+}
+
 /** The fixed part of a grid: which nodes can hold a mirror, and what is closed off. */
 interface Board {
   cols: number;
@@ -144,6 +177,9 @@ interface Board {
   wrap: boolean;
   grid: KolamGrid;
   thickness: number;
+  /** Whether the lattice is drawn turned by 45 degrees, and then 1 when its first row is an offset one. */
+  turned: boolean;
+  shift: number;
   /** Nodes between two existing dots, in reading order of the lattice. */
   nodes: Array<[number, number]>;
   /** Every node a line can pass, border included, in the order loops are looked for. */
@@ -164,17 +200,25 @@ type Flip = (x: number, y: number) => Pair;
 
 function makeBoard(cols: number, rows: number, asked: KolamGrid, wrap: boolean, rings = 1): Board {
   // Staggered dots only touch diagonally, so a single row or column would fall apart into loose dots.
-  const grid = wrap || (asked === 'staggered' && (cols < 2 || rows < 2)) ? 'square' : asked;
+  // A heart needs room for its two lobes.
+  const small = (isTurned(asked) && (cols < 2 || rows < 2)) || (asked === 'heart' && (cols < 5 || rows < 4));
+  const grid = wrap || small ? 'square' : asked;
+  // The slopes of a hexagon or triangle lose a dot in every row, so it cannot have more rows than this.
+  if (grid === 'hexagon') rows = Math.min(rows, 2 * cols - 1);
+  if (grid === 'triangle') rows = Math.min(rows, cols);
+  /** The widest row of a hexagon or triangle. */
+  const widest = grid === 'hexagon' ? Math.floor(rows / 2) : rows - 1;
   const thickness = grid === 'frame' ? Math.min(Math.ceil(Math.min(cols, rows) / 2), Math.max(1, Math.floor(rings) || 1)) : 0;
-  const turned = grid === 'staggered';
-  const n = cols + Math.floor((rows - 1) / 2);
+  const turned = isTurned(grid);
+  const shift = grid === 'hexagon' || grid === 'triangle' ? widest % 2 : 0;
+  const n = cols + (shift ? Math.ceil((rows - 1) / 2) + 1 : Math.floor((rows - 1) / 2) + (grid === 'staggered' ? 0 : (rows + 1) % 2));
   const W = 2 * (turned ? n : cols), H = 2 * (turned ? n : rows), stride = W + 1;
   const has = (i: number, j: number): boolean => {
-    if (grid === 'diamond') return inDiamond(i, j, cols, rows);
     if (grid === 'frame') return Math.min(i, j, cols - 1 - i, rows - 1 - j) < thickness;
-    if (!turned) return true;
-    const x = i - j + cols - 1, y = i + j - cols + 1; // half steps across, rows down
-    return x >= 0 && x <= 2 * cols - 2 && y >= 0 && y < rows;
+    if (!turned) return inShape(grid, i, j, cols, rows);
+    const x = i - j + cols - 1, y = i + j - cols + 1 - shift; // half steps across, rows down
+    if (y < 0 || y >= rows) return false;
+    return grid === 'staggered' ? x >= 0 && x <= 2 * cols - 2 : Math.abs(x - cols + 1) <= cols - 1 - Math.abs(y - widest);
   };
   const closed = new Uint8Array(stride * (H + 1));
   const walls: Layout = new Uint8Array(stride * (H + 1));
@@ -199,21 +243,31 @@ function makeBoard(cols: number, rows: number, asked: KolamGrid, wrap: boolean, 
       if (wrap || open(x - 1, y - 1) || open(x, y - 1) || open(x - 1, y) || open(x, y)) starts.push([x, y]);
     }
   }
+  // Hearts and triangles have a top and a bottom.
+  const upright = grid === 'heart' || grid === 'triangle' || (turned && rows % 2 === 0);
   return {
-    cols, rows, W, H, wrap, grid, thickness, nodes, starts, closed, walls, has,
+    cols, rows, W, H, wrap, grid, thickness, turned, shift, nodes, starts, closed, walls, has,
     size: turned ? [2 * cols * Math.SQRT2, (rows + 1) * Math.SQRT2] : [W, H],
-    place: turned ? (x, y) => [((x - y) / 2 + cols) * Math.SQRT2, ((x + y) / 2 - cols + 1) * Math.SQRT2] : (x, y) => [x, y],
+    place: turned ? (x, y) => [((x - y) / 2 + cols) * Math.SQRT2, ((x + y) / 2 - cols + 1 - shift) * Math.SQRT2] : (x, y) => [x, y],
     flips: turned
-      ? { leftRight: (x, y) => [y, x], topBottom: rows % 2 === 1 ? (x, y) => [W - y, W - x] : null, diagonal: null }
-      : { leftRight: (x, y) => [W - x, y], topBottom: (x, y) => [x, H - y], diagonal: W === H ? (x, y) => [y, x] : null },
+      ? { leftRight: (x, y) => [y, x], topBottom: upright ? null : (x, y) => [W - y, W - x], diagonal: null }
+      : { leftRight: (x, y) => [W - x, y], topBottom: upright ? null : (x, y) => [x, H - y], diagonal: W === H && !upright ? (x, y) => [y, x] : null },
   };
 }
 
 /** The closest symmetry to the requested one that the grid allows. */
 function allowed({ wrap, flips }: Board, symmetry: KolamSymmetry): KolamSymmetry {
   if (wrap) return 'none';
+  if (symmetry === 'r4' && !flips.diagonal) symmetry = 'r2';
+  if (symmetry === 'r2') return flips.topBottom ? 'r2' : 'none';
   if (symmetry === 'd4' && !flips.diagonal) symmetry = 'd2';
   return symmetry === 'd2' && !flips.topBottom ? 'd1' : symmetry;
+}
+
+/** The half and quarter turn, each made of two reflections; null where the dots do not allow it. */
+function turnsOf({ leftRight, topBottom, diagonal }: Board['flips']): { half: Flip | null; quarter: Flip | null } {
+  const then = (f: Flip | null): Flip | null => f && ((x, y) => leftRight(...f(x, y)));
+  return { half: then(topBottom), quarter: then(diagonal) };
 }
 
 /** Every place a node goes under a symmetry, itself included (with repeats). */
@@ -221,6 +275,12 @@ function images(board: Board, x: number, y: number, symmetry: KolamSymmetry): Pa
   const sym = allowed(board, symmetry), { leftRight, topBottom, diagonal } = board.flips;
   let pts: Pair[] = [[x, y]];
   const add = (f: Flip | null) => { if (f) pts = [...pts, ...pts.map(([a, b]) => f(a, b))]; };
+  if (sym === 'r2' || sym === 'r4') {
+    const { half, quarter } = turnsOf(board.flips);
+    add(half);
+    if (sym === 'r4') add(quarter);
+    return pts;
+  }
   if (sym !== 'none') add(leftRight);
   if (sym === 'd2' || sym === 'd4') add(topBottom);
   if (sym === 'd4') add(diagonal);
@@ -423,6 +483,74 @@ function joinLoops(board: Board, mirrors: Layout): void {
   }
 }
 
+/** Which walls stand in one sector of the kolam, and where they are open. */
+interface Walls { at: Set<number>; gate: number; motif: Set<string> }
+
+/**
+ * A layout with an order the eye can follow: mirrors standing side by side make long walls, and the line weaves
+ * freely between them. rings = walls on squares round the centre, diamonds = on diamonds; lattice has no
+ * walls but a small motif that repeats. The seed picks the motif, or how far apart the walls stand and where they open. With more than one try, the layout with the fewest loops wins.
+ */
+function ordered(board: Board, orbits: number[][], symmetry: KolamSymmetry, pattern: KolamPattern, density: number, tries: number, rand: () => number): Layout {
+  const { W, H, size, place, turned } = board, unit = turned ? Math.SQRT1_2 : 1;
+  const chosen = (n: number) => Math.floor(rand() * n);
+  /** Distances from the centre line: across and down in units, then the longer and the shorter. */
+  const measure = (index: number) => {
+    const x = index % (W + 1), [px, py] = place(x, Math.floor(index / (W + 1)));
+    const dx = Math.round((px - size[0] / 2) / unit), dy = Math.round((py - size[1] / 2) / unit);
+    const a = Math.abs(dx), b = Math.abs(dy);
+    return { x, dx, dy, a, b, far: Math.max(a, b), near: Math.min(a, b) };
+  };
+  /** Where a mirror sits in the repeating motif, which is its own mirror image. */
+  let period = 4;
+  const placeInMotif = (index: number): string => {
+    const { a, b } = measure(index), fold = (v: number) => Math.min(v % period, period - (v % period));
+    return [fold(a), fold(b)].sort((p, q) => p - q).join();
+  };
+  let places = new Set<string>();
+  const plan = (): Walls => {
+    const at = new Set<number>(), motif = new Set<string>();
+    const widest = Math.max(1, Math.min(4, Math.round(1 / Math.max(0.05, density))));
+    for (let i = chosen(widest + 1); i <= W + H; i += 1 + chosen(widest)) at.add(i);
+    if (pattern === 'lattice') {
+      const left = [...places];
+      for (let n = Math.max(1, Math.round(density * left.length)); n > 0 && left.length; n--) motif.add(left.splice(chosen(left.length), 1)[0]);
+    }
+    return { at, gate: chosen(4), motif };
+  };
+  const stands = (index: number, sectors: Map<string, Walls>): boolean => {
+    const { x, dx, dy, a, b, far, near } = measure(index);
+    // What may differ from place to place depends on the symmetry.
+    const sector = [
+      symmetry === 'd4' || symmetry === 'r4' ? 0 : Math.sign(a - b),
+      symmetry[0] === 'd' ? 0 : Math.sign(dx) * Math.sign(dy) * Math.sign(a - b),
+      symmetry === 'd1' || symmetry === 'none' ? Math.sign(dy) : 0,
+      symmetry === 'none' ? Math.sign(dx) : 0,
+    ].join();
+    let walls = sectors.get(sector);
+    if (!walls) sectors.set(sector, (walls = plan()));
+    if (pattern === 'lattice') return walls.motif.has(placeInMotif(index));
+    // On the unturned lattice only every other node on a square has its mirror along the side.
+    if (pattern === 'rings' && !turned && (a >= b) !== (x % 2 === 0)) return false;
+    const [value, along] = pattern === 'rings' ? [far, near] : [a + b, far - near];
+    if (!walls.at.has(value >> 1)) return false;
+    return walls.gate === 0 || (walls.gate === 1 ? along > 2 : along % (2 + 2 * walls.gate) > 1);
+  };
+  let best: Layout = board.walls.slice(), fewest = Infinity;
+  if (density === 0) return best;
+  // Now and then the walls all fall outside the dots, which leaves the plain weave: then draw again.
+  for (let i = 0, plain = 0; i < tries + plain && fewest > 1; i++) {
+    const layout = board.walls.slice(), sectors = new Map<string, Walls>();
+    period = 4 + 2 * chosen(3);
+    places = new Set(orbits.map((group) => placeInMotif(group[0])));
+    for (const group of orbits) if (stands(group[0], sectors)) for (const index of group) layout[index] = 1;
+    if (plain < 10 && orbits.length && !orbits.some(([index]) => layout[index])) { plain++; continue; }
+    const loops = tries > 1 ? traceLoops(board, layout, false).length : 1;
+    if (loops < fewest) { fewest = loops; best = layout; }
+  }
+  return best;
+}
+
 /** The highest symmetry the mirror layout has. */
 function symmetryOf({ W, wrap, nodes, flips }: Board, mirrors: Layout): KolamSymmetry {
   if (wrap) return 'none';
@@ -430,19 +558,22 @@ function symmetryOf({ W, wrap, nodes, flips }: Board, mirrors: Layout): KolamSym
     const [a, b] = f(x, y);
     return mirrors[y * (W + 1) + x] === mirrors[b * (W + 1) + a];
   });
-  if (!keeps(flips.leftRight)) return 'none';
+  if (!keeps(flips.leftRight)) {
+    const { half, quarter } = turnsOf(flips);
+    return keeps(quarter) ? 'r4' : keeps(half) ? 'r2' : 'none';
+  }
   if (!keeps(flips.topBottom)) return 'd1';
   return keeps(flips.diagonal) ? 'd4' : 'd2';
 }
 
 /** Every dot of the board as lattice (i, j), row by row as drawn. */
-function dotsOf({ cols, rows, grid, has }: Board): Pair[] {
+function dotsOf({ cols, rows, turned, shift, has }: Board): Pair[] {
   const out: Pair[] = [];
   for (let r = 0; r < rows; r++) {
     for (let c = 0; c < cols; c++) {
       // Staggered: column c of row r sits 2c (+1 in odd rows) half steps across.
-      const x = 2 * c + (r % 2);
-      const dot: Pair = grid === 'staggered' ? [(x + r) / 2, (r - x) / 2 + cols - 1] : [c, r];
+      const row = r + shift, x = 2 * c + (row % 2);
+      const dot: Pair = turned ? [(x + row) / 2, (row - x) / 2 + cols - 1] : [c, r];
       if (has(dot[0], dot[1])) out.push(dot);
     }
   }
@@ -451,16 +582,16 @@ function dotsOf({ cols, rows, grid, has }: Board): Pair[] {
 
 /** Trace a finished mirror layout and turn it into paths and dots. */
 function build(board: Board, mirrors: Layout, spacing: number, asked: KolamLine = 'round'): Kolam {
-  const { cols, rows, W, H, wrap, grid, thickness, nodes, size, place } = board;
+  const { cols, rows, W, H, wrap, grid, thickness, turned, nodes, size, place } = board;
   const u = spacing / 2;
   // The roughening filter for chalk would not match up across the edges of a tile.
   const line = wrap && asked === 'chalk' ? 'round' : asked;
   const loops = traceLoops(board, mirrors);
   const cxm = cols / 2, cym = rows / 2, maxD = Math.hypot(cxm, cym) || 1;
-  const tidy = (v: number) => (grid === 'staggered' ? Math.round(v * 100) / 100 : v);
+  const tidy = (v: number) => (turned ? Math.round(v * 100) / 100 : v);
   const dots: KolamDot[] = dotsOf(board).map(([i, j]) => {
     const [x, y] = place(2 * i + 1, 2 * j + 1);
-    const order = grid === 'staggered'
+    const order = turned
       ? Math.hypot(x - size[0] / 2, y - size[1] / 2) / Math.hypot(size[0] / 2, size[1] / 2)
       : Math.hypot(i + 0.5 - cxm, j + 0.5 - cym) / maxD;
     return { x: tidy(x * u), y: tidy(y * u), order };
@@ -496,17 +627,21 @@ function build(board: Board, mirrors: Layout, spacing: number, asked: KolamLine 
 }
 
 export function generateKolam(options: KolamOptions): Kolam {
-  const cols = Math.max(1, Math.floor(options.cols));
-  const rows = Math.max(1, Math.floor(options.rows));
   const wrap = options.wrap ?? false;
   const density = Math.min(1, Math.max(0, options.density ?? 0.35));
   const passes = Math.max(0, options.passes ?? (wrap ? 0 : 4));
-  const board = makeBoard(cols, rows, options.grid ?? 'square', wrap, options.thickness);
+  const board = makeBoard(Math.max(1, Math.floor(options.cols)), Math.max(1, Math.floor(options.rows)), options.grid ?? 'square', wrap, options.thickness);
+  const { cols, rows } = board;
   const symmetry = allowed(board, options.symmetry ?? 'd2');
   const rand = prng(hashSeed(options.seed));
 
   // Start from a random symmetric layout, then search from there.
   const orbits = orbitsOf(board, symmetry);
+  if (!wrap && options.pattern && options.pattern !== 'scatter') {
+    const layout = ordered(board, orbits, symmetry, options.pattern, density, options.singleLine ? 40 : 1, rand);
+    if (options.singleLine) joinLoops(board, layout);
+    return build(board, layout, options.spacing ?? 24, options.line);
+  }
   const scatter = (groups: number[][]) => {
     const layout = board.walls.slice();
     for (const group of groups) if (rand() < density) for (const i of group) layout[i] = 1;
@@ -519,14 +654,14 @@ export function generateKolam(options: KolamOptions): Kolam {
 
   /** Relax d4 to d2, restart a few times, and as a last resort splice the leftover loops together. */
   function toSingleLine(): Layout {
-    const looser = symmetry === 'd4' ? orbitsOf(board, 'd2') : orbits;
+    const looser = symmetry === 'd4' || symmetry === 'r4' ? orbitsOf(board, symmetry === 'd4' ? 'd2' : 'r2') : orbits;
     if (looser !== orbits && search(board, mirrors, looser, density, passes, rand) === 1) return mirrors;
     // With an even number of both rows and columns no d2 layout is a single line, so don't look for one.
     // Nor is any mirrored staggered one with two dots on the upright axis: a line that is its own mirror image
     // crosses the axis at exactly two points, and each dot there already takes two.
     const axisDots = cols % 2 === 1 ? Math.ceil(rows / 2) : Math.floor(rows / 2);
     const hopeless = symmetry === 'none'
-      || (board.grid === 'staggered' ? axisDots > 1 : symmetry !== 'd1' && cols % 2 === 0 && rows % 2 === 0);
+      || (board.grid === 'staggered' ? axisDots > 1 && symmetry[0] === 'd' : (symmetry === 'd4' || symmetry === 'd2') && cols % 2 === 0 && rows % 2 === 0);
     const tries = hopeless || passes === 0 ? 0 : Math.min(12, Math.floor(1200 / (cols * rows)));
     for (let i = 0; i < tries; i++) {
       const fresh = scatter(looser);
@@ -547,14 +682,18 @@ function boardOf(k: Drawn, who: string): Board {
   return makeBoard(k.cols, k.rows, k.grid, false, k.thickness);
 }
 
+/** The letter that names a grid in a design code. */
+const GRID_LETTERS: Record<KolamGrid, string> = { square: '', diamond: 'd', staggered: 's', frame: 'f', circle: 'c', cross: 'p', star: 'a', heart: 'h', hexagon: 'g', triangle: 't' };
+
 /**
  * A short, URL-safe text for a kolam's exact design: `7x7-…`, with a letter for the other grids: `7x7d-…`
- * (diamond), `7x7s-…` (staggered), `7x7f2-…` (a frame two dots thick).
+ * (diamond), `7x7s-…` (staggered), `7x7f2-…` (a frame two dots thick), c (circle), p (cross), a (star), h (heart),
+ * g (hexagon), t (triangle).
  * It holds the grid and one bit per mirror, not the seed or the line style. `kolamFromCode` reads it back.
  */
 export function kolamCode(k: Drawn): string {
   const { nodes, grid, thickness } = boardOf(k, 'kolamCode');
-  let out = `${k.cols}x${k.rows}${{ square: '', diamond: 'd', staggered: 's', frame: `f${thickness}` }[grid]}-`;
+  let out = `${k.cols}x${k.rows}${GRID_LETTERS[grid]}${thickness || ''}-`;
   for (let i = 0; i < nodes.length; i += 6) {
     let six = 0;
     for (let b = 0; b < 6; b++) six = six * 2 + (i + b < nodes.length && k.mirrors.get(`${nodes[i + b][0]},${nodes[i + b][1]}`) ? 1 : 0);
@@ -565,18 +704,18 @@ export function kolamCode(k: Drawn): string {
 
 /** The kolam a code stands for, or null when the text is not a valid code. `singleLine` joins its loops into one. */
 export function kolamFromCode(code: string, options: Pick<KolamOptions, 'spacing' | 'singleLine' | 'line'> = {}): Kolam | null {
-  const m = /^([1-9]\d*)x([1-9]\d*)(d|s|f([1-9]\d*))?-([\w-]*)$/.exec(code.trim());
+  const m = /^([1-9]\d*)x([1-9]\d*)([dscpahgt]|f([1-9]\d*))?-([\w-]*)$/.exec(code.trim());
   if (!m) return null;
   const cols = Number(m[1]), rows = Number(m[2]), data = m[5];
-  const grid = ({ d: 'diamond', s: 'staggered', f: 'frame' } as const)[(m[3] ?? '')[0]] ?? 'square';
+  const grid = (Object.keys(GRID_LETTERS) as KolamGrid[]).find((g) => GRID_LETTERS[g] === (m[3] ?? '').charAt(0))!;
   // A lattice this much larger than its data cannot be valid; refuse before allocating it.
-  // Frames and long staggered grids are mostly empty, so those get a flat limit instead.
+  // The other grids can be mostly empty, so those get a flat limit instead.
   const n = cols + Math.floor(rows / 2);
-  if (grid === 'square' || grid === 'diamond' ? cols * rows > 24 * data.length + 100 : (grid === 'staggered' ? n * n : cols * rows) > 1e6) return null;
+  if (grid === 'square' || grid === 'diamond' ? cols * rows > 24 * data.length + 100 : (isTurned(grid) ? n * n : cols * rows) > 1e6) return null;
   const board = makeBoard(cols, rows, grid, false, Number(m[4]));
   const { nodes, W } = board;
-  // The grid must be one kolamCode writes: not a staggered row of one, nor a frame thicker than it can be.
-  if (board.grid !== grid || (grid === 'frame' && board.thickness !== Number(m[4]))) return null;
+  // The grid must be one kolamCode writes: not a staggered row of one, nor a frame thicker or a triangle taller than it can be.
+  if (board.grid !== grid || board.rows !== rows || (grid === 'frame' && board.thickness !== Number(m[4]))) return null;
   if (data.length !== Math.ceil(nodes.length / 6)) return null;
   const mirrors = board.walls.slice();
   for (let i = 0; i < data.length * 6; i++) {
@@ -599,10 +738,10 @@ export interface KolamNode {
 
 /** Every place that can hold a mirror, in output units, top to bottom and left to right. For editors. */
 export function kolamNodes(k: Drawn & Pick<Kolam, 'spacing'>): KolamNode[] {
-  const { nodes, place, grid } = boardOf(k, 'kolamNodes');
+  const { nodes, place, turned } = boardOf(k, 'kolamNodes');
   const out = nodes.map(([x, y]) => {
     const [px, py] = place(x, y);
-    return { key: `${x},${y}`, x: (px * k.spacing) / 2, y: (py * k.spacing) / 2, angle: (isOdd(x) ? 0 : 90) + (grid === 'staggered' ? 45 : 0) };
+    return { key: `${x},${y}`, x: (px * k.spacing) / 2, y: (py * k.spacing) / 2, angle: (isOdd(x) ? 0 : 90) + (turned ? 45 : 0) };
   });
   return out.sort((a, b) => (Math.abs(a.y - b.y) > 1e-6 ? a.y - b.y : a.x - b.x));
 }
@@ -623,7 +762,7 @@ export interface KolamCell {
 /** The area the line encloses round every pulli, for colouring in. */
 export function kolamCells(k: Drawn & Pick<Kolam, 'spacing' | 'line'>): KolamCell[] {
   const board = boardOf(k, 'kolamCells');
-  const { cols, rows, grid } = board;
+  const { cols, rows, grid, turned, shift } = board;
   const pen = penFor(board, k.spacing / 2, k.line === 'pointed' ? 'pointed' : 'round');
   const round: Pair[] = [[1, 0], [0, 1], [-1, 0], [0, -1]];
   return dotsOf(board).map(([i, j]) => {
@@ -638,7 +777,7 @@ export function kolamCells(k: Drawn & Pick<Kolam, 'spacing' | 'line'>): KolamCel
       } else d += through(x, y, din, dout, pen, n === 0);
     });
     let ring: number;
-    if (grid === 'staggered') ring = Math.floor(Math.max(Math.abs(i - j), Math.abs(i + j - cols + 1 - (rows - 1) / 2)));
+    if (turned) ring = Math.floor(Math.max(Math.abs(i - j), Math.abs(i + j - cols + 1 - shift - (rows - 1) / 2)));
     else {
       const a = Math.abs(2 * i + 1 - cols), b = Math.abs(2 * j + 1 - rows);
       ring = (grid === 'diamond' ? a + b : Math.max(a, b)) >> 1;
@@ -648,12 +787,13 @@ export function kolamCells(k: Drawn & Pick<Kolam, 'spacing' | 'line'>): KolamCel
 }
 
 const SYMMETRY_WORDS: Record<KolamSymmetry, string> = {
-  d4: 'the same from all four sides', d2: 'mirrored left to right and top to bottom', d1: 'mirrored left to right', none: '',
+  d4: 'the same from all four sides', d2: 'mirrored left to right and top to bottom', d1: 'mirrored left to right',
+  r4: 'the same after a quarter turn', r2: 'the same after a half turn', none: '',
 };
 
 /** A plain sentence about a kolam, for labels: "Diamond kolam, 5 by 5 dots, drawn in one unbroken line, …". */
 export function describeKolam(k: Kolam): string {
-  const kind = { square: 'Kolam', diamond: 'Diamond kolam', staggered: 'Staggered kolam', frame: 'Kolam frame' }[k.grid];
+  const kind = k.grid === 'square' ? 'Kolam' : k.grid === 'frame' ? 'Kolam frame' : `${k.grid[0].toUpperCase()}${k.grid.slice(1)} kolam`;
   const dots = k.dots.length === 1 ? '1 dot' : `${k.cols} by ${k.rows} dots`;
   if (k.loops.length === 0) return `${kind}, ${dots}`;
   const lines = k.singleLine ? 'drawn in one unbroken line' : `drawn in ${k.lengths.length} loops`;
