@@ -20,15 +20,21 @@ const GRIDS: readonly string[] = ['square', 'diamond'];
 const DRAWS: readonly string[] = ['none', 'enter', 'loop', 'cycle'];
 const PROPS = ['seed', 'cols', 'rows', 'symmetry', 'density', 'draw', 'noDots', 'weight', 'progress', 'delay', 'duration', 'period', 'label', 'grid', 'singleLine', 'mirrors'] as const;
 
+/**
+ * Dash length for the tracing animations, in path lengths (`pathLength` is 1). Browsers measure curves
+ * only approximately, so a dash of exactly 1 can end short and leave a finished loop open.
+ */
+const DASH = 1.02;
+
 const STYLE = `:host{display:block}
 :host([hidden]){display:none}
 svg{display:block;width:100%;height:auto;overflow:visible}
 .kolam-line{fill:none;stroke:var(--kolam,currentColor);stroke-linecap:round;stroke-linejoin:round}
 .kolam-dot{fill:var(--kolam-dot,currentColor)}
-@keyframes kolam-trace { from { stroke-dashoffset: 1; opacity: 0; } 3% { opacity: 1; } to { stroke-dashoffset: 0; } }
+@keyframes kolam-trace { from { stroke-dashoffset: ${DASH}; opacity: 0; } 3% { opacity: 1; } to { stroke-dashoffset: 0; } }
 @keyframes kolam-dot-in { from { transform: scale(0); opacity: 0; } 60% { transform: scale(1.35); opacity: 1; } to { transform: none; } }
-@keyframes kolam-loop { 0% { stroke-dashoffset: 1; } 46%, 58% { stroke-dashoffset: 0; } 100% { stroke-dashoffset: -1; } }
-.kolam-draw .kolam-line, .kolam-loop .kolam-line { stroke-dasharray: 1 1; }
+@keyframes kolam-loop { 0% { stroke-dashoffset: ${DASH}; } 46%, 58% { stroke-dashoffset: 0; } 100% { stroke-dashoffset: -${DASH}; } }
+.kolam-draw .kolam-line, .kolam-loop .kolam-line { stroke-dasharray: ${DASH} ${DASH}; }
 .kolam-draw .kolam-line {
   animation: kolam-trace var(--kolam-dur, 2.4s) cubic-bezier(0.55, 0.1, 0.3, 1) calc(var(--kolam-delay, 0ms) + 420ms + var(--j, 0) * var(--kolam-stagger, 160ms)) both;
 }
@@ -39,12 +45,12 @@ svg{display:block;width:100%;height:auto;overflow:visible}
 }
 .kolam-loop .kolam-line { animation: kolam-loop var(--kolam-dur, 2.6s) cubic-bezier(0.6, 0, 0.3, 1) infinite; }
 @keyframes kolam-cycle-line {
-  0%, 6% { stroke-dashoffset: 1; opacity: 0; }
+  0%, 6% { stroke-dashoffset: ${DASH}; opacity: 0; }
   7% { opacity: 1; }
   40% { stroke-dashoffset: 0; }
   74% { stroke-dashoffset: 0; }
-  95% { stroke-dashoffset: -1; opacity: 1; }
-  100% { stroke-dashoffset: -1; opacity: 0; }
+  95% { stroke-dashoffset: -${DASH}; opacity: 1; }
+  100% { stroke-dashoffset: -${DASH}; opacity: 0; }
 }
 @keyframes kolam-cycle-dot {
   0% { transform: scale(0); opacity: 0; }
@@ -53,7 +59,7 @@ svg{display:block;width:100%;height:auto;overflow:visible}
   100% { transform: scale(0.3); opacity: 0; }
 }
 .kolam-cycle .kolam-line {
-  stroke-dasharray: 1 1;
+  stroke-dasharray: ${DASH} ${DASH};
   animation: kolam-cycle-line var(--kolam-period, 14s) cubic-bezier(0.45, 0.05, 0.35, 1) both;
 }
 .kolam-cycle .kolam-dot {

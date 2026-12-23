@@ -186,6 +186,17 @@ describe('<kolam-art> drawing modes', () => {
     }
   });
 
+  it('the tracing dash is longer than the line, so a finished loop has no gap', async () => {
+    const css = (await mount('<kolam-art seed="a" draw="enter"></kolam-art>')).shadowRoot!.querySelector('style')!.textContent!;
+    const dashes = [...css.matchAll(/stroke-dasharray: ([\d.]+) ([\d.]+)/g)].flatMap((m) => [+m[1], +m[2]]);
+    const offsets = [...css.matchAll(/stroke-dashoffset: (-?[\d.]+)/g)].map((m) => Math.abs(+m[1])).filter((v) => v !== 0);
+    expect(dashes).toHaveLength(4);
+    expect(offsets).toHaveLength(6);
+    // The offsets must match the dash, or the hidden end of an animation would show a sliver of line.
+    for (const v of [...dashes, ...offsets]) expect(v).toBe(dashes[0]);
+    expect(dashes[0]).toBeGreaterThan(1.01);
+  });
+
   it('enter and loop set the mode and timings', async () => {
     const el = await mount('<kolam-art seed="a" draw="enter" delay="200" duration="1500"></kolam-art>');
     const svg = el.shadowRoot!.querySelector('svg')!;
