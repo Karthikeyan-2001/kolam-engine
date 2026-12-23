@@ -1,8 +1,6 @@
 {
   "name": "kolam-engine",
   "version": "1.0.0",
-  "license": "Apache-2.0",
-  "homepage": "https://karthikeyan-2001.github.io/kolam-engine/",
   "description": "Seeded, deterministic pulli (sikku) kolam generator that outputs SVG paths. No dependencies, no DOM.",
   "keywords": [
     "kolam",
@@ -12,9 +10,17 @@
     "generative-art",
     "svg"
   ],
+  "homepage": "https://karthikeyan-2001.github.io/kolam-engine/",
+  "bugs": {
+    "url": "https://github.com/Karthikeyan-2001/kolam-engine/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Karthikeyan-2001/kolam-engine.git"
+  },
+  "license": "Apache-2.0",
+  "author": "Karthikeyan J",
   "type": "module",
-  "main": "./dist/index.js",
-  "types": "./dist/index.d.ts",
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
@@ -25,18 +31,17 @@
       "default": "./dist/element.js"
     }
   },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "directories": {
+    "doc": "docs",
+    "test": "test"
+  },
   "files": [
     "dist",
     "src",
     "LICENSE"
   ],
-  "sideEffects": [
-    "./dist/element.js"
-  ],
-  "repository": {
-    "type": "git",
-    "url": "git+https://github.com/Karthikeyan-2001/kolam-engine.git"
-  },
   "scripts": {
     "build": "tsc",
     "test": "vitest run",
@@ -50,5 +55,8 @@
     "typescript": "~6.0.2",
     "vite": "^8.4.3",
     "vitest": "^5.1.1"
-  }
+  },
+  "sideEffects": [
+    "./dist/element.js"
+  ]
 }
