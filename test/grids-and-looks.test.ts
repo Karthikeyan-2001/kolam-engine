@@ -247,7 +247,7 @@ describe('SVG output', () => {
   it('sheet has the paper size, an optional guide and a small finished copy', () => {
     expect(kolamSheet(k)).toContain('width="210mm" height="297mm"');
     expect(kolamSheet(k, { paper: 'letter' })).toContain('width="215.9mm"');
-    expect(kolamSheet(k).match(/<path/g)).toHaveLength(2 * k.loops.length);
+    expect(kolamSheet(k, { arrows: false }).match(/<path/g)).toHaveLength(2 * k.loops.length);
     expect(kolamSheet(k, { guide: false }).match(/<path/g)).toHaveLength(k.loops.length);
   });
 

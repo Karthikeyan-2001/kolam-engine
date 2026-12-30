@@ -26,6 +26,7 @@ Design
 
 Look
   -l, --line <style>      round, pointed, double or chalk (default round)
+      --rounded           turn in true circles, as a hand does
       --weight <n>        line width; dots are 24 apart (default 2.2)
       --color <colour>    line colour (default #000)
       --dot-color <c>     pulli colour (default: the line colour)
@@ -35,11 +36,12 @@ Look
       --no-dots           leave out the pullis
 
 Output
-  -f, --format <kind>     svg, sheet (printable practice page), plot (pen plotter, in mm),
+  -f, --format <kind>     svg, sheet (page to print and trace), plot (pen plotter, in mm),
                           code (the design code) or json (default svg)
       --paper <size>      a4 or letter, for sheet (default a4)
       --title <text>      heading, for sheet
-      --no-guide          leave out the dotted line to trace, for sheet
+      --no-arrows         leave out the arrows and numbers, for sheet
+      --no-guide          only the dots, for sheet
       --width <mm>        width, for plot (default 150)
   -o, --out <file>        write to a file instead of printing
   -h, --help
@@ -71,10 +73,10 @@ export function runCli(argv: string[], version: string): CliResult {
       options: {
         seed: { type: 'string', short: 's' }, cols: { type: 'string', short: 'c' }, rows: { type: 'string', short: 'r' },
         grid: { type: 'string', short: 'g' }, thickness: { type: 'string' }, symmetry: { type: 'string' }, pattern: { type: 'string' }, density: { type: 'string' },
-        'single-line': { type: 'boolean' }, code: { type: 'string' },
+        'single-line': { type: 'boolean' }, rounded: { type: 'boolean' }, code: { type: 'string' },
         line: { type: 'string', short: 'l' }, weight: { type: 'string' }, color: { type: 'string' }, 'dot-color': { type: 'string' },
         palette: { type: 'string' }, fill: { type: 'string' }, background: { type: 'string' }, 'no-dots': { type: 'boolean' },
-        format: { type: 'string', short: 'f' }, paper: { type: 'string' }, title: { type: 'string' }, 'no-guide': { type: 'boolean' },
+        format: { type: 'string', short: 'f' }, paper: { type: 'string' }, title: { type: 'string' }, 'no-guide': { type: 'boolean' }, 'no-arrows': { type: 'boolean' },
         width: { type: 'string' }, out: { type: 'string', short: 'o' },
         help: { type: 'boolean', short: 'h' }, version: { type: 'boolean', short: 'v' },
       },
@@ -85,15 +87,16 @@ export function runCli(argv: string[], version: string): CliResult {
     const cols = number('cols', v.cols, 7, 1, 200);
     const line = choice<KolamLine>('line', v.line, ['round', 'pointed', 'double', 'chalk'], 'round');
     const singleLine = v['single-line'] ?? false;
+    const rounded = v.rounded ?? false;
     const options = {
-      seed: v.seed ?? 'kolam', cols, rows: number('rows', v.rows, cols, 1, 200), line, singleLine,
+      seed: v.seed ?? 'kolam', cols, rows: number('rows', v.rows, cols, 1, 200), line, singleLine, rounded,
       grid: choice<KolamGrid>('grid', v.grid, ['square', 'diamond', 'staggered', 'frame', 'circle', 'cross', 'star', 'heart', 'hexagon', 'triangle'], 'square'),
       thickness: number('thickness', v.thickness, 1, 1, 100),
       symmetry: choice<KolamSymmetry>('symmetry', v.symmetry, ['d4', 'd2', 'd1', 'r4', 'r2', 'none'], 'd4'),
       pattern: choice<KolamPattern>('pattern', v.pattern, ['scatter', 'rings', 'diamonds', 'lattice'], 'scatter'),
       density: number('density', v.density, 0.35, 0, 1),
     };
-    const k = v.code === undefined ? generateKolam(options) : kolamFromCode(v.code, { line, singleLine });
+    const k = v.code === undefined ? generateKolam(options) : kolamFromCode(v.code, { line, singleLine, rounded });
     if (!k) throw new UsageError(`"${v.code}" is not a design code`);
 
     const weight = number('weight', v.weight, 2.2, 0.1, 24);
@@ -101,7 +104,7 @@ export function runCli(argv: string[], version: string): CliResult {
     const paper = choice('paper', v.paper, ['a4', 'letter'], 'a4');
     const format = choice('format', v.format, ['svg', 'sheet', 'plot', 'code', 'json'], 'svg');
     let out: string;
-    if (format === 'sheet') out = kolamSheet(k, { paper, title: v.title, guide: !v['no-guide'] });
+    if (format === 'sheet') out = kolamSheet(k, { paper, title: v.title, guide: !v['no-guide'], arrows: !v['no-arrows'] });
     else if (format === 'plot') out = kolamPlot(k, { width });
     else if (format === 'code') out = kolamCode(k);
     else if (format === 'json') out = JSON.stringify({ ...k, mirrors: Object.fromEntries(k.mirrors), code: kolamCode(k), description: describeKolam(k) });

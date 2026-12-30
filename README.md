@@ -1,6 +1,6 @@
 # kolam-engine
 
-[Playground](https://karthikeyan-2001.github.io/kolam-engine/): change every setting, design your own kolam mirror by mirror, copy the tag, download an SVG, a PNG, a printable practice sheet or a pen-plotter file.
+[Playground](https://karthikeyan-2001.github.io/kolam-engine/): change every setting, design your own kolam mirror by mirror, copy the tag, download an SVG, a PNG, a PDF to print and trace by hand, or a pen-plotter file.
 
 A generator for **pulli (sikku) kolams**, the line drawings traced around a grid of dots on doorsteps across Tamil Nadu. It returns SVG path data. The core is pure TypeScript with no dependencies, no DOM and no clock: the same seed always gives the same kolam. A separate `<kolam-art>` element draws and animates it in the browser, `<kolam-frame>` weaves a border round your content, and `npx kolam-engine` draws from the command line.
 
@@ -36,6 +36,7 @@ Each attribute is also a property of the same name (`noDots` for `no-dots`, `sin
 | `symmetry` | `d4` | `d4` (all four sides), `d2` (left/right and top/bottom), `d1` (left/right), `r4` and `r2` (a pinwheel: the same after a quarter or half turn) or `none`. One the grid cannot have falls back to a lower one |
 | `pattern` | `scatter` | How the mirrors are laid out: `scatter`, `rings`, `diamonds` or `lattice` (see [Patterns](#patterns)) |
 | `density` | `0.35` | Share of mirrors, 0 to 1 |
+| `rounded` | absent | Present: the line turns in true circles round the dots, as a hand draws it, instead of hugging the corners. The design stays the same; `pointed` lines are not affected |
 | `single-line` | absent | Present: always one unbroken line (see [One unbroken line](#one-unbroken-line)) |
 | `mirrors` | absent | A [design code](#your-own-designs). It decides the whole design, so `seed`, `cols`, `rows`, `grid`, `thickness`, `symmetry`, `pattern` and `density` are not used |
 | `line` | `round` | `round`, `pointed`, `double` or `chalk` (see [Line styles](#line-styles)) |
@@ -103,7 +104,7 @@ Weaves a kolam border round whatever you put inside, fitted to its size and wove
 </kolam-frame>
 ```
 
-It takes `seed`, `density`, `single-line`, `line`, `palette`, `fill`, `weight`, `no-dots` and `duration` as `<kolam-art>` does, and:
+It takes `seed`, `density`, `single-line`, `line`, `rounded`, `palette`, `fill`, `weight`, `no-dots` and `duration` as `<kolam-art>` does, and:
 
 | Attribute | Default | Meaning |
 |---|---|---|
@@ -131,7 +132,7 @@ npx kolam-engine --seed "Meena & Arjun" --cols 7 --single-line -o kolam.svg
 npx kolam-engine --seed "Meena & Arjun" --format sheet --title "Meena & Arjun" -o practice.svg
 ```
 
-`--format` is `svg`, `sheet` (a printable practice page), `plot` (for pen plotters, in real millimetres), `code` or `json`. `npx kolam-engine --help` lists every option.
+`--format` is `svg`, `sheet` (a page to print and trace, with arrows; `--no-arrows` for a plain dotted line, `--no-guide` for the dots alone), `plot` (for pen plotters, in real millimetres), `code` or `json`. `npx kolam-engine --help` lists every option.
 
 ## Use the core directly
 
@@ -205,14 +206,15 @@ const same = kolamFromCode(code);   // the same kolam, or null if the text is no
 
 | Export | What it does |
 |---|---|
-| `generateKolam(options)` | Builds a `Kolam`: `width`, `height`, `dots`, `loops` (SVG path strings), `strands` (the paths to stroke for its `line` style), `lengths`, `mirrors`, `cols`, `rows`, `grid`, `thickness`, `line`, `spacing`, `singleLine`, `symmetry` |
+| `generateKolam(options)` | Builds a `Kolam`: `width`, `height`, `dots`, `loops` (SVG path strings), `strands` (the paths to stroke for its `line` style), `lengths`, `mirrors`, `cols`, `rows`, `grid`, `thickness`, `line`, `rounded`, `spacing`, `singleLine`, `symmetry` |
 | `kolamCode(kolam)` | The kolam's design code. Throws on a seamless (`wrap`) kolam |
-| `kolamFromCode(code, { spacing, singleLine, line })` | The kolam for a code, or `null` when it is not valid. `singleLine` joins its loops into one |
+| `kolamFromCode(code, { spacing, singleLine, line, rounded })` | The kolam for a code, or `null` when it is not valid. `singleLine` joins its loops into one |
 | `kolamTile(seed, cols = 6, spacing = 22)` | A seamless background tile |
 | `kolamStrip(n, seed, spacing = 14)` | A one-row chain for dividers |
 | `kolamFrame(cols, rows, seed, options)` | A frame of dots with an open middle |
 | `kolamSvg(kolam, stroke, strokeWidth, dotRadius, options)` | Self-contained SVG markup. `options`: `palette`, `fill`, `dotColor`, `background`, `padding` |
-| `kolamSheet(kolam, { paper, guide, title })` | A practice page to print, `'a4'` or `'letter'`: the dots, a dotted line to trace and a small finished copy |
+| `kolamSheet(kolam, { paper, guide, arrows, title })` | A page to print and trace, `'a4'` or `'letter'`: a dotted line with numbered starts and arrows, and a strip that builds the kolam up. `arrows: false` leaves a plain dotted line, `guide: false` only the dots |
+| `kolamStrokes(kolam, { reach })` | How to draw it by hand: numbered strokes in order, each `{ loop, d, start, arrows }`, where a mark is `{ x, y, angle }`. A long loop is split about every `reach` dot spacings (default 20) |
 | `kolamPlot(kolam, { width, dots })` | SVG for pen plotters and cutters: plain paths in millimetres, no filters or transforms |
 | `kolamCells(kolam)` | The closed area round each pulli as `{ d, ring }`, for filling |
 | `kolamNodes(kolam)`, `mirrorImages(kolam, key, symmetry)` | Where each mirror sits, and the mirrors that change with it: for building an editor |
@@ -229,6 +231,7 @@ const same = kolamFromCode(code);   // the same kolam, or null if the text is no
 | `grid` | `'square'` | Any of the [grids](#grids), such as `'diamond'`, `'heart'` or `'hexagon'`. Ignored with `wrap` |
 | `thickness` | `1` | Rings of dots in a frame |
 | `line` | `'round'` | `'round'`, `'pointed'`, `'double'` or `'chalk'` |
+| `rounded` | `false` | Turn in true quarter circles, as a hand does |
 | `singleLine` | `false` | Always end with one closed line (with `wrap`, one loop per tile) |
 | `density` | `0.35` | Share of mirrors, 0 to 1. Low gives long weaving lines, high gives more rings |
 | `wrap` | `false` | Tile seamlessly |

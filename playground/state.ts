@@ -16,6 +16,8 @@ export interface PlaygroundState {
   /** A hand-edited design (a `kolamCode`), which replaces the generated one. cols, rows and grid always match it. */
   mirrors: string | null;
   line: KolamLine;
+  /** True circles at the turns: on here, off by default in the package. */
+  rounded: boolean;
   /** Colour lists as typed: one per loop, and one per ring round the pullis. */
   palette: string;
   fill: string;
@@ -34,7 +36,7 @@ export interface PlaygroundState {
 
 export const DEFAULT_STATE: PlaygroundState = {
   seed: 'kolam', cols: 5, rows: null, grid: 'square', thickness: 1, symmetry: 'd4', pattern: 'scatter', density: 0.35, singleLine: false, mirrors: null,
-  line: 'round', palette: '', fill: '', draw: 'none', noDots: false,
+  line: 'round', rounded: true, palette: '', fill: '', draw: 'none', noDots: false,
   weight: 2.2, progress: 1, delay: 0, duration: null, period: 14000,
   color: '#7a2e1f', dot: '#c8901a', bg: '#fbf6ec',
 };
@@ -122,6 +124,7 @@ export function stateFromQuery(query: string): PlaygroundState {
     grid: grid !== null && GRIDS.includes(grid) ? (grid as KolamGrid) : d.grid,
     thickness: num(q.get('thickness'), 'thickness', d.thickness),
     line: style !== null && LINES.includes(style) ? (style as KolamLine) : d.line,
+    rounded: q.get('rounded') !== '0',
     palette: q.get('palette') ?? d.palette,
     fill: q.get('fill') ?? d.fill,
     singleLine: q.get('single') === '1',
@@ -158,6 +161,7 @@ export function queryFromState(s: PlaygroundState): string {
   if (s.symmetry !== d.symmetry) q.set('symmetry', s.symmetry);
   if (s.density !== d.density) q.set('density', String(s.density));
   if (s.line !== d.line) q.set('style', s.line);
+  if (!s.rounded) q.set('rounded', '0');
   if (s.palette !== d.palette) q.set('palette', s.palette);
   if (s.fill !== d.fill) q.set('fill', s.fill);
   if (s.draw !== d.draw) q.set('draw', s.draw);
@@ -194,6 +198,7 @@ export function tagFor(s: PlaygroundState): string {
     if (s.singleLine) attrs.push('single-line');
   }
   if (s.line !== d.line) attrs.push(`line="${s.line}"`);
+  if (s.rounded && s.line !== 'pointed') attrs.push('rounded');
   if (s.palette.trim()) attrs.push(`palette="${escapeAttr(s.palette.trim())}"`);
   if (s.fill.trim()) attrs.push(`fill="${escapeAttr(s.fill.trim())}"`);
   if (s.draw !== d.draw) attrs.push(`draw="${s.draw}"`);
@@ -254,6 +259,7 @@ export function snippetFor(kind: SnippetKind, s: PlaygroundState, split: (v: str
       if (s.singleLine) a.push('--single-line');
     }
     if (s.line !== 'round') a.push(`--line ${s.line}`);
+    if (s.rounded && s.line !== 'pointed') a.push('--rounded');
     if (s.weight !== 2.2) a.push(`--weight ${s.weight}`);
     a.push(`--color "${s.color}"`, `--dot-color "${s.dot}"`, `--background "${s.bg}"`);
     if (palette.length) a.push(`--palette ${sh(palette.join(','))}`);
@@ -261,7 +267,7 @@ export function snippetFor(kind: SnippetKind, s: PlaygroundState, split: (v: str
     if (s.noDots) a.push('--no-dots');
     return `${a.join(' ')} -o kolam.svg`;
   }
-  const line = s.line === 'round' ? '' : `line: '${s.line}'`;
+  const line = [s.line === 'round' ? '' : `line: '${s.line}'`, s.rounded && s.line !== 'pointed' ? 'rounded: true' : ''].filter(Boolean).join(', ');
   const design = s.mirrors !== null
     ? `kolamFromCode(${js(s.mirrors)}${line && `, { ${line} }`})`
     : `generateKolam({ ${[

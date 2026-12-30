@@ -6,7 +6,7 @@ import { generateKolam, type Kolam, type KolamLine, type KolamSymmetry } from '.
 import { bakeChalk } from './chalk.js';
 import { Base, LINES, SYMMETRIES, colours, makeShadow, num, oneOf, paint, upgradeProperties } from './paint.js';
 
-const ATTRS = ['seed', 'size', 'thickness', 'symmetry', 'density', 'single-line', 'line', 'palette', 'fill', 'weight', 'no-dots', 'draw', 'duration'];
+const ATTRS = ['seed', 'size', 'thickness', 'symmetry', 'density', 'single-line', 'line', 'rounded', 'palette', 'fill', 'weight', 'no-dots', 'draw', 'duration'];
 const PROPS = ATTRS.map((a) => a.replace(/-(\w)/g, (_, c: string) => c.toUpperCase()));
 
 /** The attributes of `<kolam-frame>`, for typed templates. */
@@ -18,6 +18,7 @@ export interface KolamFrameAttributes {
   density?: number | string;
   'single-line'?: boolean | '';
   line?: KolamLine;
+  rounded?: boolean | '';
   palette?: string;
   fill?: string;
   weight?: number | string;
@@ -62,6 +63,10 @@ export class KolamFrame extends Base {
 
   get line(): KolamLine { return oneOf(this.getAttribute('line'), LINES, 'round'); }
   set line(v: KolamLine) { this.setAttribute('line', v); }
+
+  /** Turn in true quarter circles, as a hand does. */
+  get rounded(): boolean { return this.hasAttribute('rounded'); }
+  set rounded(v: boolean) { this.toggleAttribute('rounded', !!v); }
 
   get palette(): string | null { return this.getAttribute('palette'); }
   set palette(v: string | null) { this.#text('palette', v); }
@@ -134,7 +139,7 @@ export class KolamFrame extends Base {
     // Layout size: a transform on the page does not change how many dots fit.
     const width = this.offsetWidth, height = this.offsetHeight;
     if (!svg || !width || !height) return;
-    const { thickness, seed, symmetry, density, singleLine, line } = this;
+    const { thickness, seed, symmetry, density, singleLine, line, rounded } = this;
     const step = Math.max(this.size, Math.max(width, height) / MAX_SIDE);
     const fit = (px: number) => Math.max(2 * thickness + 1, Math.round(px / step));
     const cols = fit(width), rows = fit(height);
@@ -142,7 +147,7 @@ export class KolamFrame extends Base {
     const key = [cols, rows, ...ATTRS.map((a) => this.getAttribute(a))].join('|');
     if (key === this.#drawn) return;
     this.#drawn = key;
-    const k: Kolam = generateKolam({ cols, rows, seed, symmetry, density, singleLine, line, thickness, grid: 'frame' });
+    const k: Kolam = generateKolam({ cols, rows, seed, symmetry, density, singleLine, line, rounded, thickness, grid: 'frame' });
     svg.setAttribute('class', this.draw === 'enter' ? 'kolam-draw' : '');
     svg.style.setProperty('--kolam-dur', `${this.duration}ms`);
     const lines = paint(svg, k, { weight: this.weight, noDots: this.noDots, palette: colours(this.palette), fill: colours(this.fill) });

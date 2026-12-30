@@ -13,7 +13,8 @@
   <header class="top">
     <a class="brand" href="./"><span lang="ta">கோலம்</span> kolam-engine</a>
     <nav aria-label="Project links">
-      <a href="#use">Use it</a>
+      <a href="#use">Use</a>
+      <a href="#trace">Trace</a>
       <a href="https://github.com/Karthikeyan-2001/kolam-engine">GitHub</a>
       <a href="https://www.npmjs.com/package/kolam-engine">npm</a>
     </nav>
@@ -84,6 +85,7 @@
             <span class="cap" id="line-cap">Style</span>
             <div class="seg" data-for="line" role="radiogroup" aria-labelledby="line-cap"></div>
           </div>
+          <div class="field check"><input id="rounded" type="checkbox" /><label for="rounded">Round turns, as drawn by hand</label></div>
           <div class="field wide"><label for="weight">Weight <output id="weight-out"></output></label><input id="weight" type="range" min="0.5" max="8" step="0.1" /></div>
           <div class="field check"><input id="noDots" type="checkbox" /><label for="noDots">Hide the dots</label></div>
         </fieldset>
@@ -135,8 +137,32 @@
       <div class="files" role="group" aria-label="Download the kolam">
         <button type="button" data-format="svg"><b>SVG</b><span>Sharp at any size</span></button>
         <button type="button" data-format="png"><b>PNG</b><span>2048 pixels, with the floor</span></button>
-        <button type="button" data-format="sheet"><b>Practice sheet</b><span>Dots to print and trace</span></button>
+        <button type="button" data-format="sheet"><b>Tracing sheet</b><span>PDF with arrows, to print and draw</span></button>
         <button type="button" data-format="plot"><b>Plotter file</b><span>Real millimetres, one path per loop</span></button>
+      </div>
+    </section>
+
+    <section class="trace" id="trace" aria-labelledby="trace-title">
+      <div class="how">
+        <h2 id="trace-title">Trace it by hand</h2>
+        <p class="lead">Print the kolam above and follow the arrows from number to number. The second page has only the dots, for when you know the way.</p>
+        <div class="field">
+          <span class="cap" id="paper-cap">Paper</span>
+          <div class="seg" role="radiogroup" aria-labelledby="paper-cap">
+            <label><input type="radio" name="paper" value="a4" checked /><span>A4</span></label>
+            <label><input type="radio" name="paper" value="letter" /><span>Letter</span></label>
+          </div>
+        </div>
+        <div class="field check"><input id="trace-arrows" type="checkbox" checked /><label for="trace-arrows">Arrows and numbers</label></div>
+        <div class="field check"><input id="trace-dots" type="checkbox" checked /><label for="trace-dots">Second page with only the dots</label></div>
+        <div class="go">
+          <button type="button" id="trace-pdf" class="solid">Download PDF</button>
+          <button type="button" id="trace-print">Print</button>
+        </div>
+      </div>
+      <div class="sheets" id="sheets">
+        <img id="sheet-1" alt="" />
+        <img id="sheet-2" alt="Page 2: only the dots, with the finished kolam small at the foot" />
       </div>
     </section>
 

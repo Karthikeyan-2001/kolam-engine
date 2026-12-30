@@ -16,7 +16,7 @@ describe('playground state', () => {
 
   it('round-trips through the URL', () => {
     const s: PlaygroundState = {
-      seed: 'M-014 & co', cols: 9, rows: 4, grid: 'frame', thickness: 2, symmetry: 'r2', pattern: 'rings', density: 0.2, singleLine: true, mirrors: null, line: 'double', palette: '#111, rgb(1, 2, 3)', fill: '#eee', draw: 'cycle', noDots: true,
+      seed: 'M-014 & co', cols: 9, rows: 4, grid: 'frame', thickness: 2, symmetry: 'r2', pattern: 'rings', density: 0.2, singleLine: true, mirrors: null, line: 'double', rounded: false, palette: '#111, rgb(1, 2, 3)', fill: '#eee', draw: 'cycle', noDots: true,
       weight: 3.5, progress: 0.5, delay: 300, duration: 1800, period: 9000,
       color: '#112233', dot: '#aabbcc', bg: '#fefefe',
     };
@@ -43,7 +43,7 @@ describe('playground state', () => {
   it('tag carries the new looks, escaped', () => {
     const tag = tagFor({ ...DEFAULT_STATE, grid: 'frame', thickness: 2, line: 'chalk', palette: 'red, "x"', fill: ' ', draw: 'hand' });
     expect(tag).toContain('grid="frame" thickness="2"');
-    expect(tag).toContain('line="chalk" palette="red, &quot;x&quot;" draw="hand"');
+    expect(tag).toContain('line="chalk" rounded palette="red, &quot;x&quot;" draw="hand"');
     expect(tag).not.toMatch(/fill=|duration=/);
   });
 
@@ -89,17 +89,17 @@ describe('playground code snippets', () => {
 
   it('the JavaScript snippet draws the kolam on screen', () => {
     for (const s of [SHOWCASE, hard, { ...DEFAULT_STATE, noDots: true }, ...Object.values(PRESETS).map((p) => ({ ...DEFAULT_STATE, ...p }))]) {
-      const k = engine.generateKolam({ seed: s.seed, cols: s.cols, rows: s.rows ?? s.cols, grid: s.grid, thickness: s.thickness, symmetry: s.symmetry, pattern: s.pattern, density: s.density, singleLine: s.singleLine, line: s.line });
+      const k = engine.generateKolam({ seed: s.seed, cols: s.cols, rows: s.rows ?? s.cols, grid: s.grid, thickness: s.thickness, symmetry: s.symmetry, pattern: s.pattern, density: s.density, singleLine: s.singleLine, line: s.line, rounded: s.rounded });
       const svg = run(s);
       for (const d of k.strands) expect(svg).toContain(d);
       expect(svg.includes('<circle')).toBe(!s.noDots);
     }
-    for (const d of engine.kolamFromCode(edited.mirrors!)!.loops) expect(run(edited)).toContain(d);
+    for (const d of engine.kolamFromCode(edited.mirrors!, { rounded: true })!.loops) expect(run(edited)).toContain(d);
   });
 
   it('the framework snippets hold the tag', () => {
     for (const kind of ['html', 'vue', 'svelte', 'react'] as const) {
-      expect(snippetFor(kind, SHOWCASE, colours)).toContain('<kolam-art seed="kolam" cols="7" single-line line="chalk" draw="hand" weight="2.8"');
+      expect(snippetFor(kind, SHOWCASE, colours)).toContain('<kolam-art seed="kolam" cols="7" single-line line="chalk" rounded draw="hand" weight="2.8"');
     }
     expect(snippetFor('react', hard, colours)).toContain("style={{ '--kolam': '#7a2e1f', '--kolam-dot': '#c8901a' } as React.CSSProperties}></kolam-art>");
     expect(snippetFor('svelte', hard, colours).split('</script>')[1]).not.toContain('{');

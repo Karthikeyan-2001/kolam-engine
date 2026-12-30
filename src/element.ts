@@ -26,6 +26,7 @@ export interface KolamArtAttributes {
   'single-line'?: boolean | '';
   mirrors?: string;
   line?: KolamLine;
+  rounded?: boolean | '';
   palette?: string;
   fill?: string;
   draw?: KolamDraw;
@@ -45,7 +46,7 @@ const DEFAULTS = {
 const DRAWS: readonly KolamDraw[] = ['none', 'enter', 'hand', 'loop', 'cycle'];
 const ATTRS = [
   'seed', 'cols', 'rows', 'symmetry', 'density', 'draw', 'no-dots', 'weight', 'progress', 'delay', 'duration', 'period', 'label',
-  'grid', 'thickness', 'single-line', 'mirrors', 'line', 'palette', 'fill', 'pattern',
+  'grid', 'thickness', 'single-line', 'mirrors', 'line', 'palette', 'fill', 'pattern', 'rounded',
 ];
 /** Property names: the attributes in camelCase. */
 const PROPS = ATTRS.map((a) => a.replace(/-(\w)/g, (_, c: string) => c.toUpperCase()));
@@ -67,12 +68,12 @@ function cached<T extends Kolam | null>(key: string, make: () => T): Kolam | T {
 }
 
 function design(o: KolamOptions): Kolam {
-  return cached(`${o.cols}x${o.rows}|${o.grid}|${o.thickness}|${o.symmetry}|${o.pattern}|${o.density}|${o.singleLine}|${o.line}|${o.seed}`, () => generateKolam(o));
+  return cached(`${o.cols}x${o.rows}|${o.grid}|${o.thickness}|${o.symmetry}|${o.pattern}|${o.density}|${o.singleLine}|${o.line}|${o.rounded}|${o.seed}`, () => generateKolam(o));
 }
 
 /** The design a `mirrors` code spells out, or null when there is none or it is not valid. */
-function coded(code: string | null, singleLine: boolean, line: KolamLine): Kolam | null {
-  return code ? cached(`code|${singleLine}|${line}|${code}`, () => kolamFromCode(code, { singleLine, line })) : null;
+function coded(code: string | null, singleLine: boolean, line: KolamLine, rounded: boolean): Kolam | null {
+  return code ? cached(`code|${singleLine}|${line}|${rounded}|${code}`, () => kolamFromCode(code, { singleLine, line, rounded })) : null;
 }
 
 export class KolamArt extends Base {
@@ -122,6 +123,10 @@ export class KolamArt extends Base {
 
   get line(): KolamLine { return oneOf(this.getAttribute('line'), LINES, 'round'); }
   set line(v: KolamLine) { this.setAttribute('line', v); }
+
+  /** Turn in true quarter circles, as a hand does. */
+  get rounded(): boolean { return this.hasAttribute('rounded'); }
+  set rounded(v: boolean) { this.toggleAttribute('rounded', !!v); }
 
   /** Line colours, one per loop in turn. */
   get palette(): string | null { return this.getAttribute('palette'); }
@@ -263,9 +268,9 @@ export class KolamArt extends Base {
       density = Math.min(0.6, Math.max(0.15, density + DENSITY_SWING[hashSeed(seed) % DENSITY_SWING.length]));
     }
     const singleLine = this.singleLine;
-    const line = this.line;
-    const k = coded(this.mirrors, singleLine, line)
-      ?? design({ cols, rows, seed, symmetry: this.symmetry, density, grid: this.grid, thickness: this.thickness, pattern: this.pattern, singleLine, line });
+    const { line, rounded } = this;
+    const k = coded(this.mirrors, singleLine, line, rounded)
+      ?? design({ cols, rows, seed, symmetry: this.symmetry, density, grid: this.grid, thickness: this.thickness, pattern: this.pattern, singleLine, line, rounded });
     this.#described = describeKolam(k);
     if (this.label === 'auto') this.#syncAria();
     svg.setAttribute('class', mode === 'enter' ? 'kolam-draw' : mode === 'hand' ? 'kolam-hand' : mode === 'loop' ? 'kolam-loop' : this.#cycling() ? 'kolam-cycle' : '');

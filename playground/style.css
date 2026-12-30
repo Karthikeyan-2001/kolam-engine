@@ -53,7 +53,7 @@ button.solid, button[aria-pressed="true"] { background: var(--ink); color: var(-
 .brand { font-size: 1.15rem; font-weight: 600; text-decoration: none; letter-spacing: -0.01em; white-space: nowrap; }
 .brand span { letter-spacing: 0; font-weight: 600; margin-right: 0.4rem; }
 .top nav { display: flex; gap: clamp(0.9rem, 2.4vw, 1.8rem); }
-.top nav a { text-decoration: none; }
+.top nav a { text-decoration: none; white-space: nowrap; }
 .top nav a:hover { text-decoration: underline; }
 
 /* Studio */
@@ -133,7 +133,7 @@ input[type="color"] { width: 100%; height: 2.5rem; padding: 3px; border: 1px sol
 .floors button[aria-pressed="true"] { background: var(--c); border-color: var(--ink); box-shadow: 0 0 0 2px var(--ink); }
 
 /* Names */
-.names, .use, .framed, footer { max-width: 84rem; margin: 0 auto; padding: clamp(4rem, 9vw, 7.5rem) clamp(1rem, 3vw, 2rem) 0; }
+.names, .use, .trace, .framed, footer { max-width: 84rem; margin: 0 auto; padding: clamp(4rem, 9vw, 7.5rem) clamp(1rem, 3vw, 2rem) 0; }
 .wall { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: clamp(1.25rem, 3vw, 2.5rem); margin-top: clamp(2rem, 4vw, 3.5rem); }
 .wall button {
   background: none; border: 0; padding: 0; text-align: left; white-space: normal; display: flex; flex-direction: column; gap: 0.6rem;
@@ -161,6 +161,18 @@ code { font: 0.9rem/1.5 ui-monospace, "Cascadia Code", Menlo, Consolas, monospac
 .files b { font-size: 1.25rem; font-weight: 700; letter-spacing: -0.01em; }
 .files span { color: var(--soft); }
 
+/* Tracing sheets */
+.trace { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.7fr); gap: 2rem clamp(1.5rem, 5vw, 4.5rem); align-items: center; }
+.how { display: grid; gap: 1rem; justify-items: start; }
+.how .lead { margin: 0 0 0.6rem; }
+.how .seg { min-width: 12rem; }
+.go { display: flex; flex-wrap: wrap; gap: 0.6rem; margin-top: 0.8rem; }
+.go .solid { padding-inline: 1.4rem; }
+.sheets { display: grid; grid-template-columns: 1.55fr 1fr; gap: clamp(0.8rem, 2vw, 1.5rem); align-items: end; }
+.sheets.one { grid-template-columns: minmax(0, 32rem); }
+.sheets img { display: block; width: 100%; aspect-ratio: 210 / 297; background: #fff; border-radius: 3px; box-shadow: 0 1.2rem 2.4rem -1rem color-mix(in oklab, var(--bg) 30%, #0b0b0b); }
+.sheets.letter img { aspect-ratio: 215.9 / 279.4; }
+
 /* Frame */
 .framed { text-align: center; }
 .framed kolam-frame { max-width: 60rem; margin: 0 auto 1.2rem; }
@@ -187,7 +199,7 @@ footer a { color: var(--ink); }
   .presets { display: flex; overflow-x: auto; scroll-snap-type: x proximity; margin: 1rem -0.75rem 0; padding: 0 0.75rem 0.5rem; scrollbar-width: thin; }
   .presets button { flex: 0 0 6.2rem; scroll-snap-align: center; }
   .panel { margin-top: 1rem; overflow: visible; }
-  .use { grid-template-columns: minmax(0, 1fr); }
+  .use, .trace { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 40rem) {
   .wall { grid-template-columns: repeat(2, minmax(0, 1fr)); }
